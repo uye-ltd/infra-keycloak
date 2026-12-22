@@ -72,7 +72,7 @@ Status: done. [infra-postgres#9](https://github.com/uye-ltd/infra-postgres/pull/
 
 Status: merged and live: [infra-edge#10](https://github.com/uye-ltd/infra-edge/pull/10), [infra-ansible#12](https://github.com/uye-ltd/infra-ansible/pull/12), [infra-telemetry#8](https://github.com/uye-ltd/infra-telemetry/pull/8), [infra-observability#8](https://github.com/uye-ltd/infra-observability/pull/8) and [infra-observability#11](https://github.com/uye-ltd/infra-observability/pull/11).
 
-Checked on the server: `auth.uye.rocks` answers on LAN and with 403 from outside, the edge log redacts query strings, Keycloak metrics are up, and Grafana's Keycloak button leads to the login form of `uye-internal`. Open: a full login with a real user, until the first administrator exists.
+Checked on the server: `auth.uye.rocks` answers on LAN and with 403 from outside, the edge log redacts query strings, Keycloak metrics are up, and Grafana's Keycloak button leads to the login form of `uye-internal`. The first administrator exists and has logged in to Grafana through Keycloak.
 
 - infra-observability#11: Grafana replaced its bundled data source plugins from the internet at every start and could lose one when the 64 MB `/tmp` was full. This caused the unstable stack test. `preinstall_auto_update` is now `false`.
 - The executor status `cosign failed (11)` means that the newest commit on `main` has no published image yet: CI is running or has failed. It clears after the release.
@@ -103,9 +103,9 @@ Then check: login with the first administrator, the local `admin` login, 403 for
 
 ## Stage 2: outgoing mail
 
-Status: pull requests open, nothing merged or run: [uye-mail#1](https://github.com/uye-ltd/uye-mail/pull/1), [infra-ansible#13](https://github.com/uye-ltd/infra-ansible/pull/13), the infra-keycloak pull request with this entry, [infra-observability#12](https://github.com/uye-ltd/infra-observability/pull/12).
+Status: merged and live: [uye-mail#1](https://github.com/uye-ltd/uye-mail/pull/1), [infra-ansible#13](https://github.com/uye-ltd/infra-ansible/pull/13), [infra-keycloak#6](https://github.com/uye-ltd/infra-keycloak/pull/6), [infra-observability#12](https://github.com/uye-ltd/infra-observability/pull/12). Open: delivery of a real mail, the first check below.
 
-### Order
+### Order used
 
 1. Protect `main` of uye-mail (required checks `lint` and `stack`) and merge uye-mail#1. Wait for CI, then make the GHCR package `uye-mail-relay` public. Nothing runs on the server yet.
 2. Merge infra-ansible#13, update the checkout and run `uye-mail.yml` (`--check --diff` first) on the machine with the Keychain item `uye-mail-brevo-smtp`. It creates `mail-net`, installs Keycloak's new manifest and starts the relay. The running Keycloak is not touched.
@@ -130,3 +130,56 @@ Then check: a password reset in `uye-internal` arrives in Gmail with `dkim=pass`
 - Stage 4: anyone who can open the reset page can use up the hourly limit. Turnstile and the edge limits must cover it before the realm goes public.
 - Update the Keycloak pins in `infra-observability/tests/login.sh` after this release.
 - DMARC is `p=none`; tighten it after some weeks of clean reports.
+
+## Stage 3A: uye-gate and the Lexikon client
+
+Status: pull requests open, nothing merged or run: [uye-gate#8](https://github.com/uye-ltd/uye-gate/pull/8) and the infra-keycloak pull request with this entry. The runtime contract of the gate is its [README](https://github.com/uye-ltd/uye-gate#runtime-contract); this entry holds the order and the decisions.
+
+### Order
+
+**Do not merge the infra-keycloak pull request before step 3.** Its job requires `LEXIKON_CLIENT_SECRET`. Without the value the hook fails, the group stays in error and no later realm change is applied. Keycloak itself keeps running.
+
+1. Protect `main` of uye-gate and merge uye-gate#8. Wait for CI, then make the GHCR package `uye-gate` public. Nothing runs on the server yet.
+2. infra-postgres: merge the tenant `uye-gate`, update the checkout, run `postgres.yml`.
+3. infra-ansible: merge, update the checkout, run `keycloak.yml`. It adds `LEXIKON_CLIENT_SECRET` to the job's secrets and to the exact key list of `uye-keycloak-sync`. The current job image ignores the new value.
+4. Merge the infra-keycloak pull request. Keycloak restarts, logins pause for about a minute, then the client exists.
+5. Run the new gate playbook. `/ready` must answer on `127.0.0.1:8017`. Set the group's `uye_deploy` flag in `host_vars` right after.
+6. Lexikon (3B): release a backend that accepts Keycloak tokens beside its present login, on the networks below.
+7. Merge infra-edge together with the Lexikon web change: from then on `/auth/` and the browser's `/api/` go through the gate.
+8. Give users the role `access` in the console; before step 7 for those who use Lexikon now.
+
+Then check: a login, a request with and without the role, a logout, and that a logout in the Keycloak console ends the Lexikon session at once.
+
+### For Lexikon (3B)
+
+- Verify `Authorization: Bearer` as README, "Lexikon", says. A token without `aud` `lexikon-api` is refused, whoever sends it. Fetch the keys from `auth-net`, cache them, and fetch again for an unknown `kid`.
+- `401` without a token, `403` without `access`. The gate never decides this; it forwards anonymous requests, so every route needs its own check.
+- Link existing accounts to `sub` once, by a verified email, and use only `sub` afterwards.
+- API tokens `lx_…` bypass the gate at the edge and stay the backend's own business.
+- The backend's own cookies pass through the gate; its present session works until it is removed. `Authorization` from the browser does not.
+- The web client starts a login by navigating to `/auth/login?next=<path>`, on `401` or on a button. `/?login_error=denied|expired|failed|unavailable` must show a message and must not start a login: that would loop.
+- Logout is `POST /auth/logout`, answer `204`, then a reload. It ends the Keycloak session, and so the login of every UYE site in that browser.
+- `503` with `type` `urn:uye-gate:identity-unavailable` or `urn:uye-gate:sessions-unavailable` means "try again", not "signed out". All types are listed in the gate's README.
+- State-changing requests need the site's own origin, which `fetch` sends by itself. The body limit is 1 MiB.
+
+### For infra-postgres, infra-ansible and infra-edge (3C)
+
+- Tenant `uye-gate`: no extensions, `CONNECTION_LIMIT=20`. The service connects as `uye_gate_app` through PgBouncer, migrations run at container start as `uye_gate_owner` directly.
+- Group for `uye-ltd/uye-gate`, workflow `deploy.yml`, image `ghcr.io/uye-ltd/uye-gate`, port `127.0.0.1:8017:8000`, health `/live`, metrics on port 8000. Variables: README of the gate, "Environment".
+- Secrets: `APP_ENCRYPTION_KEY` and `LEXIKON_CLIENT_SECRET`, each `openssl rand -hex 32`, created once. The second goes to the config job and to the gate as `APP_SITES__LEXIKON__CLIENT_SECRET`. The running Keycloak container does not need it.
+- Networks of the gate: `auth-net` with the alias `uye-gate`, `postgres-net`, `telemetry-net`, a new internal network shared with the Lexikon backend, and one that is not internal for the loopback port. The backend needs the alias `lexikon-api` on the shared network, and `auth-net` for the keys.
+- Edge: `Authorization: Bearer lx_…` goes to the backend as before; `/auth/` and the rest of `/api/` go to port 8017. Never route `/internal/` or `/metrics`. `/auth/callback` needs its line in both maps of `nginx/conf.d/logging.conf` and `error_log ... crit`, see stage 1C.
+
+### Decisions beyond the plan
+
+- **Refresh token rotation stays off in the realm.** It is a setting of the whole realm and gives little for tokens that never leave the server. The gate is ready for it: its end-to-end test runs with rotation on, with two gate processes.
+- **A Keycloak outage never signs anyone out.** Requests work until the access token expires, then answer `503`. Only a refused refresh token ends the session. A wrong client secret counts as an outage.
+- The access token carries `aud` `lexikon-api`, the ID token `lexikon`. A backend that checks the audience cannot be given an ID token by mistake.
+- Logout notices use the container network; the edge exposes no route for them.
+- The gate's address in the realm file is a container name. A missing gate delays a logout in Keycloak by a failed request and does no other harm.
+
+### For later stages
+
+- A client for uyepress: README of uye-gate, "Add a site". Raise `MAX_BODY_BYTES` there and `client_max_body_size` at the edge for cover uploads.
+- Update the Keycloak pins and the job's variables in `infra-observability/tests/login.sh` after this release; the job needs `LEXIKON_CLIENT_SECRET`.
+- uye-gate's CI pins a commit of this repository for its end-to-end test. Raise it after changing the client.

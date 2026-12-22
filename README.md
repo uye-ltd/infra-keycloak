@@ -87,6 +87,7 @@ A one-shot container without ports, for example `docker run --rm --network auth-
 | `KC_BOOTSTRAP_ADMIN_CLIENT_SECRET` | same as the server | yes |
 | `UYE_CONFIG_CLIENT_SECRET` | permanent service account | yes |
 | `GRAFANA_CLIENT_SECRET` | same value as Grafana's OAuth client secret | yes |
+| `LEXIKON_CLIENT_SECRET` | same value as `APP_SITES__LEXIKON__CLIENT_SECRET` of uye-gate | yes |
 
 | Variable | Value | Secret |
 |---|---|---|
@@ -99,7 +100,7 @@ Every value marked secret, except the database and temporary passwords, must be 
 
 | Network | Members | Why |
 |---|---|---|
-| `auth-net`, internal | Keycloak, the config job, Grafana, later uye-gate and backends | token, JWKS and Admin API at `http://keycloak:8080` |
+| `auth-net`, internal | Keycloak, the config job, Grafana, uye-gate, backends that verify tokens | token, JWKS and Admin API at `http://keycloak:8080`; back-channel logout at `http://uye-gate:8000` |
 | `postgres-net` | Keycloak | database |
 | `keycloak-egress` | Keycloak | loopback port now; Google and Turnstile in stage 4 |
 | `mail-net`, internal | Keycloak, the relay | outgoing mail to `uye-mail:25` |
@@ -117,6 +118,22 @@ Metrics are scraped at `keycloak:9000/metrics`.
 | Redirect URI | `https://grafana.uye.rocks/login/generic_oauth` |
 | Post-logout URI | `https://grafana.uye.rocks/login` |
 | Role claim | `roles` in the ID token, access token and userinfo: a list with `admin`, `editor` or `viewer`; absent when the user has none |
+
+### Lexikon
+
+The client belongs to [uye-gate](https://github.com/uye-ltd/uye-gate), which keeps the tokens on the server. The browser never sees them. The backend verifies the access token itself.
+
+| Setting | Value |
+|---|---|
+| Realm, issuer | `uye`, `https://auth.uye.rocks/realms/uye` |
+| Client ID | `lexikon`, confidential, PKCE S256 required |
+| Redirect URI | `https://lexikon.uye.rocks/auth/callback` |
+| Back-channel logout | `http://uye-gate:8000/internal/backchannel-logout` on `auth-net` |
+| Keys for the backend | `http://keycloak:8080/realms/uye/protocol/openid-connect/certs`, RS256 |
+| Access token | `aud` is `lexikon-api`, `azp` is `lexikon`; `sub`, `email`, `email_verified`; valid for 5 minutes |
+| Role claim | `roles` in the access token: `["access"]`; absent when the user has no role |
+
+Nobody gets `access` by default. Give it in the console: Users, Role mapping, client role `lexikon` `access`. It applies with the next token, within 5 minutes, and the job never removes it.
 
 ## Mail
 
@@ -158,7 +175,7 @@ If `uye-config` stops working, or its secret has to be rotated, stop Keycloak an
 kc.sh bootstrap-admin service --optimized --client-id:env=KC_BOOTSTRAP_ADMIN_CLIENT_ID --client-secret:env=KC_BOOTSTRAP_ADMIN_CLIENT_SECRET
 ```
 
-Start Keycloak and run `bootstrap` with the new `UYE_CONFIG_CLIENT_SECRET`. The Grafana secret needs no such step: change it in both places and run `bootstrap`.
+Start Keycloak and run `bootstrap` with the new `UYE_CONFIG_CLIENT_SECRET`. The Grafana and Lexikon secrets need no such step: change one in both places and run `bootstrap`.
 
 An administrator who lost every second factor needs another administrator to delete their OTP credential, or the same temporary account.
 
