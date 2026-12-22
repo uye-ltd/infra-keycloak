@@ -133,7 +133,7 @@ Then check: a password reset in `uye-internal` arrives in Gmail with `dkim=pass`
 
 ## Stage 3A: uye-gate and the Lexikon client
 
-Status: pull requests open, nothing merged or run: [uye-gate#8](https://github.com/uye-ltd/uye-gate/pull/8) and the infra-keycloak pull request with this entry. The runtime contract of the gate is its [README](https://github.com/uye-ltd/uye-gate#runtime-contract); this entry holds the order and the decisions.
+Status: [uye-gate#8](https://github.com/uye-ltd/uye-gate/pull/8) is merged and released, nothing runs on the server yet. The infra-keycloak pull request with this entry is open. **Stage 3C holds the current order for all of stage 3.** The runtime contract of the gate is its [README](https://github.com/uye-ltd/uye-gate#runtime-contract); this entry holds the order and the decisions.
 
 ### Order
 
@@ -186,7 +186,7 @@ Then check: a login, a request with and without the role, a logout, and that a l
 
 ## Stage 3B: Lexikon
 
-Status: pull requests open, nothing merged or run: [lexikon#1](https://github.com/rwrotson/lexikon/pull/1) (backend) and [lexikon#2](https://github.com/rwrotson/lexikon/pull/2) (web). The backend's contract is the section "Login through Keycloak" in its `backend/docs/deployment.md`.
+Status: [lexikon#1](https://github.com/rwrotson/lexikon/pull/1) (backend) is merged, [lexikon#2](https://github.com/rwrotson/lexikon/pull/2) (web) is open. The backend's contract is the section "Login through Keycloak" in its `backend/docs/deployment.md`.
 
 ### Order
 
@@ -216,3 +216,52 @@ Status: pull requests open, nothing merged or run: [lexikon#1](https://github.co
 ### For later stages
 
 - Taking the role away or disabling a Keycloak account does not revoke `lx_` tokens; there is no command for it yet, only a deletion from `api_tokens`.
+
+## Stage 3C: the gate on the server, Lexikon behind it, invitations
+
+Status: pull requests open, nothing merged or run: [infra-postgres#10](https://github.com/uye-ltd/infra-postgres/pull/10), [infra-ansible#20](https://github.com/uye-ltd/infra-ansible/pull/20), [infra-edge#22](https://github.com/uye-ltd/infra-edge/pull/22) and the infra-keycloak pull request with this entry.
+
+### What was added
+
+- infra-postgres: the tenant `uye-gate`.
+- infra-ansible: the group `uye-gate` with `playbooks/uye-gate.yml`, the networks `gate-net` and `uye-gate-public`, `LEXIKON_CLIENT_SECRET`, the Keycloak settings and networks of the Lexikon backend, `playbooks/keycloak-invite.yml`. Details and the way back: its README, "uye-gate", "Keycloak" and "Lexikon and SHM releases".
+- infra-edge: `/auth/` and `/api/` of Lexikon go to the gate, `/api/` with `Bearer lx_` to the backend.
+- Here: the command `invite`; see README, "Invitations".
+
+### Order
+
+Before every playbook: update the checkouts of infra-ansible, infra-postgres, infra-mongodb and infra-rabbitmq to `main`, and run it with `--check --diff` first. After every merge wait for `ok` of the group in `/run/uye-deploy/status.json`.
+
+1. The group `lexikon` must be `ok` with lexikon#1 in it.
+2. Merge infra-postgres#10. The merge recreates Postgres, the backup container and PgBouncer: every service with a database pauses for some seconds. Then run `postgres.yml`, still with infra-ansible without #20. Check: the playbook ends without a failure; it logs in to every tenant through PgBouncer.
+3. Merge infra-ansible#20 and run `keycloak.yml`. It creates the client secret and applies the realms again with the present job image, which ignores the secret. **It also recreates the Lexikon backend**, so the API and the macOS app pause for up to a minute. Keycloak is not restarted. Check: `infra-keycloak` and `lexikon` are `ok`, `127.0.0.1:8014/ready` answers `200`, the macOS app works.
+4. Merge the infra-keycloak pull request. Keycloak restarts and logins pause for about a minute; then the job creates the client. Check: `infra-keycloak` is `ok`, not `user sync failed`; the Grafana login works.
+5. Run `uye-gate.yml`. Its first `--check` skips the release step. Check on the server: `127.0.0.1:8017/ready` answers `200`; with `Host: lexikon.uye.rocks`, `/auth/login` redirects to `auth.uye.rocks` and an anonymous request to the API gets the backend's `401`; `up{job="uye-gate"} == 1` in Prometheus.
+6. Set `uye_deploy_uye_gate_enabled: true` in infra-ansible `host_vars` and merge it. Until then every other `uye_deploy` playbook stops, because it would drop the group.
+7. Run `keycloak-invite.yml` in a terminal for the owner, with the address of the present Lexikon account. Open the link from the mail and set a password. Check: the output says `invitation sent`, the link leads to a page that names Lexikon.
+8. Merge infra-edge#22. The edge container is recreated, all sites pause for a few seconds. Check: `https://lexikon.uye.rocks/auth/login` leads to Keycloak and back, the words of the old account are there; the macOS app works; `403` from outside LAN and VPN; no `code=` in the edge log.
+9. Merge lexikon#2. It releases both images, so the backend restarts too. Check: login and logout with the new page; a user without the role gets the message about missing access; ending the session in the Keycloak console ends it in Lexikon at once.
+
+### Way back
+
+- After step 9: revert lexikon#2, then infra-edge#22. If the gate itself fails, revert infra-edge first.
+- The login through Keycloak alone: `uye_deploy_lexikon_keycloak_login: false` in infra-ansible, then `uye-deploy.yml`.
+- A Lexikon backend from before lexikon#1: keep the file of the migration `0007_oidc_subject` in the revert, or run `alembic downgrade 0006_review_snapshots` first; the commands are in the infra-ansible README.
+- The infra-keycloak release: revert it; the older job ignores the secret. The client `lexikon` stays, because the job deletes nothing; disable it in the console.
+- Do not remove `LEXIKON_CLIENT_SECRET` from the server and do not revert infra-ansible#20 without removing that line by hand: `uye-keycloak-sync` accepts exactly the keys it knows.
+
+### Decisions beyond the plan
+
+- **A changed manifest now reaches the running Lexikon backend and the gate.** The executor recreates a service only for a new image, and the playbooks recreated one with the manifest of the last image, so the new networks would have waited for the next release. infra-ansible `tasks/recreate.yml` puts the running digest into the current manifest. Other services keep the old behaviour.
+- `gate-net` belongs to the Lexikon group: its manifest names the network, so it must exist also without the gate.
+- infra-edge goes before the web client, not together with it. The present password form works through the gate; the new login button does not work without the routes.
+- The edge matches exactly `Bearer lx_`. Any other spelling goes to the gate, which drops the header.
+- All query strings under `/auth/` of Lexikon are redacted, not only the callback's.
+- `invite` grants the role before the mail is sent, so a failed mail needs only a repetition. The service account `uye-config` already has the rights; nothing was added.
+
+### Left for later stages
+
+- **Stage 4, before Lexikon opens to the internet: remove the old password login of the backend.** `POST /api/v1/auth/login` gives a session of 30 days without Keycloak, a second factor or the role, and the gate forwards it. End the old web sessions with it.
+- Stage 4, before registration opens: `invite` must not trust an unverified account that the invited person did not create. Somebody could register the address first, with their own password, and wait for the invitation to verify it.
+- An older unused invitation link stays valid for its 3 days and can set the password again. It opens no session and does not touch a second factor.
+- infra-observability `tests/login.sh`: raise the Keycloak pins and give the job `LEXIKON_CLIENT_SECRET`. uye-gate: raise the pinned commit of this repository in its CI.
