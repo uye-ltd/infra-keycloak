@@ -45,3 +45,42 @@ Status: branch `feat/keycloak`, pull request open, nothing released or deployed.
 
 - Stage 2: `smtpServer`, `verifyEmail`, `resetPasswordAllowed`. The reset flow in `uye-internal` must keep the second factor.
 - Stage 4: registration, Google, Turnstile, themes. The Dockerfile marks where the jars go.
+
+## Stage 1B: infra-postgres and infra-ansible
+
+Status: pull requests [infra-postgres#9](https://github.com/uye-ltd/infra-postgres/pull/9) and [infra-ansible#10](https://github.com/uye-ltd/infra-ansible/pull/10) open; no playbook has run. Stage 1A is merged and both images are published.
+
+### What was added
+
+- The `keycloak` tenant, and the direct-connection exception in the tenant contract.
+- Group `infra-keycloak`, networks `auth-net` and `keycloak-egress`, the manifest, secrets, `playbooks/keycloak.yml` and the hook `uye-keycloak-sync`. Details are in the infra-ansible README, "Keycloak".
+- `tasks/postgres.yml` provisions tenants before the PgBouncer check. Without this, any new tenant failed `postgres.yml` while the pooled runtime was on.
+
+### Order
+
+1. Merge infra-ansible#10 (no effect on the server) and infra-postgres#9 (new images: the executor restarts Postgres). Wait until `/run/uye-deploy/status.json` shows `ok` for `infra-postgres` with the new SHA.
+2. Update the local `main` of infra-ansible and infra-postgres; infra-mongodb and infra-rabbitmq must be on an up-to-date `main` too, because playbooks copy files from them.
+3. `postgres.yml`, `edge-prepare.yml`, `wireguard.yml`, then `keycloak.yml` in a terminal; it prompts for the first administrator. Before each, run it with `--check --diff`. On a first `--check`, `keycloak.yml` skips its own release step.
+4. **Follow-up:** set `uye_deploy_keycloak_enabled: true` in infra-ansible `host_vars` right after the first install. Until then any other `uye_deploy` playbook drops the group from `targets.json`.
+5. infra-edge and infra-observability.
+
+### For infra-edge
+
+- Upstream `127.0.0.1:8016`. The certificate must include `auth.uye.rocks` before the site is merged. Overwrite the forwarded headers as described in stage 1A.
+
+### For infra-observability and Grafana
+
+- The secret is `/etc/uye-deploy/secrets/grafana-oauth-client-secret`. Map it in `uye_deploy_group_observability` `secrets` as `GRAFANA_OAUTH_CLIENT_SECRET` or similar, and pass it as a Compose secret like the other two.
+- In infra-ansible `files/compose/grafana.yml`, add the external network `auth-net`, keep `observability-net`, and require `uye_deploy_keycloak_enabled`, because the secret and the network exist only then.
+- The executor recreates a service only when its image changes. Install the new manifest first (`observability.yml`), then merge the infra-observability image change.
+
+### For infra-telemetry
+
+- Keycloak's metrics are not scraped yet. `discovery.docker` in `docker/alloy-node/config.alloy` keeps only the alphabetically first network of a container, here `auth-net`. It needs `match_first_network = false`; the existing `telemetry-net` rule then selects the right target. Login events reach Loki without this.
+
+### Decisions beyond the plan
+
+- Keycloak joins `telemetry-net` as well, as the telemetry contract requires.
+- The hook passes values with `docker run --env NAME`, not `--env-file`; the file is validated first.
+- The hook deletes its success record before each run, so a failed change followed by a revert runs again.
+- After restoring the database, use `-e keycloak_force_bootstrap=true`; the hook cannot notice a restore.
