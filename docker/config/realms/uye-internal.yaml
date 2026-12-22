@@ -1,0 +1,245 @@
+# Internal tools, reachable from LAN and VPN only. MFA is mandatory for everyone.
+realm: uye-internal
+enabled: true
+displayName: UYE Internal
+registrationAllowed: false
+registrationEmailAsUsername: false
+loginWithEmailAllowed: true
+duplicateEmailsAllowed: false
+editUsernameAllowed: false
+verifyEmail: false          # stage 2, with smtpServer
+resetPasswordAllowed: false # stage 2; the reset flow must keep the second factor
+rememberMe: true
+sslRequired: external
+
+accessTokenLifespan: 300
+ssoSessionIdleTimeout: 2592000
+ssoSessionMaxLifespan: 2592000
+ssoSessionIdleTimeoutRememberMe: 2592000
+ssoSessionMaxLifespanRememberMe: 2592000
+
+attributes:
+  adminEventsExpiration: "2592000"
+
+# --- shared by master and uye-internal; tests/lint.sh requires both copies to be identical
+bruteForceProtected: true
+permanentLockout: false
+failureFactor: 5
+waitIncrementSeconds: 60
+maxFailureWaitSeconds: 900
+maxDeltaTimeSeconds: 43200
+quickLoginCheckMilliSeconds: 1000
+minimumQuickLoginWaitSeconds: 60
+
+passwordPolicy: length(12) and notUsername(undefined) and notEmail(undefined)
+
+otpPolicyType: totp
+otpPolicyAlgorithm: HmacSHA1
+otpPolicyDigits: 6
+otpPolicyPeriod: 30
+otpPolicyLookAheadWindow: 1
+otpPolicyCodeReusable: false
+
+# A passkey replaces password and TOTP, so the device must verify the user (PIN or biometrics).
+webAuthnPolicyPasswordlessRpEntityName: UYE
+webAuthnPolicyPasswordlessRpId: $(env:WEBAUTHN_RP_ID:-uye.rocks)
+webAuthnPolicyPasswordlessResidentKey: required
+webAuthnPolicyPasswordlessUserVerificationRequirement: required
+webAuthnPolicyPasswordlessPasskeysEnabled: true
+
+internationalizationEnabled: true
+supportedLocales: [ru, en]
+defaultLocale: ru
+
+eventsEnabled: true
+eventsExpiration: 2592000
+eventsListeners: [jboss-logging]
+adminEventsEnabled: true
+adminEventsDetailsEnabled: true
+
+browserFlow: browser-mfa
+directGrantFlow: direct-grant-denied
+
+# Password always needs a second factor; a passkey login does not. If the account has any second
+# factor, one of them must be presented. TOTP enrolment is offered only to an account with none,
+# so a stolen password cannot enrol a new device on an account that already has a passkey.
+authenticationFlows:
+  - alias: browser-mfa
+    description: Passkey, or password with a second factor
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: auth-cookie
+        requirement: ALTERNATIVE
+        priority: 10
+      - flowAlias: browser-mfa-forms
+        authenticatorFlow: true
+        requirement: ALTERNATIVE
+        priority: 20
+  - alias: browser-mfa-forms
+    description: Username with password or passkey, then the second factor
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: auth-username-password-form
+        requirement: REQUIRED
+        priority: 10
+      - flowAlias: browser-mfa-second-factor
+        authenticatorFlow: true
+        requirement: CONDITIONAL
+        priority: 20
+  - alias: browser-mfa-second-factor
+    description: Runs unless a passkey was used
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-credential
+        authenticatorConfig: browser-mfa-no-passkey
+        requirement: REQUIRED
+        priority: 10
+      - flowAlias: browser-mfa-challenge
+        authenticatorFlow: true
+        requirement: CONDITIONAL
+        priority: 20
+      - flowAlias: browser-mfa-enrol
+        authenticatorFlow: true
+        requirement: CONDITIONAL
+        priority: 30
+  - alias: browser-mfa-challenge
+    description: Ask for a second factor the account already has
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-user-configured
+        requirement: REQUIRED
+        priority: 10
+      - authenticator: auth-otp-form
+        requirement: ALTERNATIVE
+        priority: 20
+      - authenticator: webauthn-authenticator-passwordless
+        requirement: ALTERNATIVE
+        priority: 30
+      - authenticator: auth-recovery-authn-code-form
+        requirement: ALTERNATIVE
+        priority: 40
+  - alias: browser-mfa-enrol
+    description: The account has no second factor, so force TOTP setup
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-sub-flow-executed
+        authenticatorConfig: browser-mfa-not-challenged
+        requirement: REQUIRED
+        priority: 10
+      - authenticator: auth-otp-form
+        requirement: REQUIRED
+        priority: 20
+  # The password grant has no second factor, so no client may use it.
+  - alias: direct-grant-denied
+    description: Refuse the password grant
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: deny-access-authenticator
+        requirement: REQUIRED
+        priority: 10
+
+authenticatorConfig:
+  - alias: browser-mfa-no-passkey
+    config:
+      credentials: webauthn-passwordless
+      included: "false"
+  - alias: browser-mfa-not-challenged
+    config:
+      flow_to_check: browser-mfa-challenge
+      check_result: not-executed
+
+requiredActions:
+  - alias: CONFIGURE_TOTP
+    name: Configure OTP
+    providerId: CONFIGURE_TOTP
+    enabled: true
+    defaultAction: false
+    priority: 10
+    config:
+      add-recovery-codes: "true"
+  - alias: CONFIGURE_RECOVERY_AUTHN_CODES
+    name: Recovery Authentication Codes
+    providerId: CONFIGURE_RECOVERY_AUTHN_CODES
+    enabled: true
+    defaultAction: false
+    priority: 130
+  - alias: webauthn-register-passwordless
+    name: Webauthn Register Passwordless
+    providerId: webauthn-register-passwordless
+    enabled: true
+    defaultAction: false
+    priority: 80
+  # Security keys as a second factor are not part of the flow; only passkeys are.
+  - alias: webauthn-register
+    name: Webauthn Register
+    providerId: webauthn-register
+    enabled: false
+    defaultAction: false
+    priority: 70
+# --- end of the shared part
+
+clients:
+  - clientId: grafana
+    name: Grafana
+    enabled: true
+    protocol: openid-connect
+    publicClient: false
+    clientAuthenticatorType: client-secret
+    secret: $(env:GRAFANA_CLIENT_SECRET)
+    standardFlowEnabled: true
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    fullScopeAllowed: false
+    rootUrl: https://grafana.uye.rocks
+    baseUrl: /
+    redirectUris: [https://grafana.uye.rocks/login/generic_oauth]
+    webOrigins: []
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: https://grafana.uye.rocks/login
+    defaultClientScopes: [basic, acr, profile, email]
+    optionalClientScopes: []
+    protocolMappers:
+      # Grafana reads the claim "roles", for example ["admin"]. No role means no claim.
+      - name: grafana-roles
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-client-role-mapper
+        config:
+          usermodel.clientRoleMapping.clientId: grafana
+          claim.name: roles
+          jsonType.label: String
+          multivalued: "true"
+          id.token.claim: "true"
+          access.token.claim: "true"
+          userinfo.token.claim: "true"
+          introspection.token.claim: "true"
+  - clientId: admin-cli
+    directAccessGrantsEnabled: false
+
+roles:
+  client:
+    grafana:
+      - name: admin
+        description: Grafana administrator
+      - name: editor
+        description: Grafana editor
+      - name: viewer
+        description: Grafana viewer
+
+groups:
+  - name: grafana-admins
+    clientRoles:
+      grafana: [admin]

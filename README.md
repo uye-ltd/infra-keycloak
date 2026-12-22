@@ -1,0 +1,155 @@
+# infra-keycloak
+
+Single sign-on for UYE at `https://auth.uye.rocks`, on Keycloak 26.8. This repository builds two signed images and owns the realm configuration. Manifests, secrets and playbooks live in `infra-ansible`; the database tenant lives in `infra-postgres`.
+
+| Image | Purpose |
+|---|---|
+| `ghcr.io/uye-ltd/keycloak` | Optimized Keycloak server for Postgres, with health and metrics |
+| `ghcr.io/uye-ltd/keycloak-config` | One-shot job: keycloak-config-cli with the realm YAML inside |
+
+| Realm | Users | Login |
+|---|---|---|
+| `master` | Keycloak administrators | MFA required, Keycloak's short default sessions |
+| `uye-internal` | Internal tools (Grafana) | MFA required, 30 day sessions |
+| `uye` | Applications | Email and password or passkey, TOTP optional, 30 day sessions, registration off |
+
+"MFA required" means a user-verified passkey, or a password with TOTP, a recovery code or a passkey. An account with no second factor must set up TOTP and recovery codes before its first login completes. The password grant is refused.
+
+## Local use
+
+```bash
+make up       # creates docker/.env with random secrets, builds, starts, runs bootstrap
+make admin    # creates the admin from UYE_ADMIN_* in docker/.env
+make apply    # rebuilds the config image and applies the realm files
+make test     # everything CI runs, on a separate disposable stack
+make clean    # removes the stack and its database
+```
+
+Keycloak listens on `http://localhost:8016` and Mailpit on `http://localhost:8025`. Passkeys work locally because `WEBAUTHN_RP_ID` is `localhost` there. No realm sends mail until stage 2.
+
+## Release path
+
+CI checks every pull request. On a push to `main` it also pushes both images under the commit SHA, signs their digests, verifies both signatures and only then moves both `latest` tags. `uye-deploy` accepts a release when `latest`, the SHA tag, the signature and the revision label agree. CI has no server access.
+
+## Runtime contract
+
+### keycloak
+
+| Item | Value |
+|---|---|
+| HTTP | container port 8080, published as `127.0.0.1:8016` for infra-edge |
+| Management | port 9000: `/health/ready`, `/metrics`; reachable on container networks only, never published |
+| Command | image default, `start --optimized` |
+| Health check | in the image: `/usr/local/bin/keycloak-healthcheck`; allow 120 s for the first start |
+| User | 1000:0 |
+| Filesystem | `read_only: true` works with the two tmpfs mounts below; nothing needs a volume |
+| Memory | limit 2 GB |
+
+| Variable | Value | Secret |
+|---|---|---|
+| `KC_DB_URL` | `jdbc:postgresql://postgres:5432/keycloak` (direct, not PgBouncer) | |
+| `KC_DB_USERNAME` | `keycloak_owner` | |
+| `KC_DB_PASSWORD` | owner role password | yes |
+| `KC_HOSTNAME` | `https://auth.uye.rocks` | |
+| `KC_HOSTNAME_BACKCHANNEL_DYNAMIC` | `true` | |
+| `KC_PROXY_HEADERS` | `xforwarded` | |
+| `KC_HTTP_ENABLED` | `true` | |
+| `KC_BOOTSTRAP_ADMIN_CLIENT_ID` | `uye-bootstrap` | |
+| `KC_BOOTSTRAP_ADMIN_CLIENT_SECRET` | read only while the `master` realm does not exist | yes |
+
+Set in the image, override only on purpose: `KC_DB_POOL_MAX_SIZE=15`, `KC_CACHE=local`, `KC_SPI_EVENTS_LISTENER__JBOSS_LOGGING__SUCCESS_LEVEL=info`. Database type, health, metrics and features are fixed at build time.
+
+```yaml
+read_only: true
+tmpfs:
+  - /tmp:size=128m,mode=1777
+  - /opt/keycloak/data:size=64m,uid=1000,gid=0,mode=0700
+cap_drop: [ALL]
+security_opt: [no-new-privileges:true]
+```
+
+infra-edge must overwrite `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host`; Keycloak trusts them from any peer.
+
+### keycloak-config
+
+A one-shot container without ports, for example `docker run --rm --network auth-net --env-file <file> --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --memory 512m <image>@<digest> bootstrap`. It waits up to `WAIT_SECONDS` (180) for Keycloak, prints no secrets and exits non-zero on any failure. Run one at a time.
+
+| Command | Needs | Effect |
+|---|---|---|
+| `bootstrap` | all variables of the first block | First run and every later run. Creates `uye-config`, applies all realms, removes the temporary account. Afterwards it equals `apply` |
+| `apply` | first block without `KC_BOOTSTRAP_*` | Applies all realms; fails if `uye-config` does not work |
+| `create-admin` | `UYE_CONFIG_CLIENT_SECRET` and the second block | Creates one person in `master` and `uye-internal`; leaves an existing user untouched |
+
+| Variable | Value | Secret |
+|---|---|---|
+| `KEYCLOAK_URL` | default `http://keycloak:8080` | |
+| `KC_BOOTSTRAP_ADMIN_CLIENT_ID` | same as the server | |
+| `KC_BOOTSTRAP_ADMIN_CLIENT_SECRET` | same as the server | yes |
+| `UYE_CONFIG_CLIENT_SECRET` | permanent service account | yes |
+| `GRAFANA_CLIENT_SECRET` | same value as Grafana's OAuth client secret | yes |
+
+| Variable | Value | Secret |
+|---|---|---|
+| `UYE_ADMIN_USERNAME`, `UYE_ADMIN_EMAIL` | the person | personal data |
+| `UYE_ADMIN_TEMP_PASSWORD` | temporary password, replaced at first login | yes |
+
+Every value marked secret, except the database and temporary passwords, must be 64 lowercase hex characters (`openssl rand -hex 32`); the job refuses others. `docker run --env-file` does not strip quotes, so write bare `KEY=value` lines. Leave `WEBAUTHN_RP_ID` unset in production: the default is `uye.rocks`, and changing it later invalidates every passkey.
+
+### Networks
+
+| Network | Members | Why |
+|---|---|---|
+| `auth-net`, internal | Keycloak, the config job, Grafana, later uye-gate and backends | token, JWKS and Admin API at `http://keycloak:8080` |
+| `postgres-net` | Keycloak | database |
+| `keycloak-egress` | Keycloak | loopback port now; Google and Turnstile in stage 4 |
+
+Metrics are scraped at `keycloak:9000/metrics`.
+
+### Grafana
+
+| Setting | Value |
+|---|---|
+| Client ID | `grafana`, PKCE S256 required |
+| Browser URL | `https://auth.uye.rocks/realms/uye-internal/protocol/openid-connect/auth` |
+| Token and userinfo URL | `http://keycloak:8080/realms/uye-internal/protocol/openid-connect/{token,userinfo}` |
+| Scopes | `openid profile email` |
+| Redirect URI | `https://grafana.uye.rocks/login/generic_oauth` |
+| Post-logout URI | `https://grafana.uye.rocks/login` |
+| Role claim | `roles` in the ID token, access token and userinfo: a list with `admin`, `editor` or `viewer`; absent when the user has none |
+
+## First run
+
+1. Keycloak starts on an empty database and creates the temporary service account from `KC_BOOTSTRAP_ADMIN_*`.
+2. `bootstrap` uses it to import `master`, which creates `uye-config` with the `admin` role and the `kc-admin-api` scope. Since 26.8.2 the Admin API answers 401 without that scope.
+3. `uye-config` applies all realms, then deletes the temporary account as the last step.
+4. `create-admin` creates the human administrator, once.
+
+An interrupted run is repeated with the same command: until step 3 finishes the temporary account still works. Keycloak ignores `KC_BOOTSTRAP_ADMIN_*` after the first start, so the values can stay in place.
+
+## Configuration rules
+
+- The job overwrites every setting declared in YAML, so manual changes to declared settings do not last. Undeclared settings are left alone.
+- It never deletes anything. Users, their roles, and clients, roles or groups created by hand survive. An entity removed from YAML must also be deleted in the console.
+- Changing a login flow recreates it: logins in progress fail and must be restarted.
+- People are never listed in YAML, because this repository is public.
+
+## Recovery
+
+If `uye-config` stops working, or its secret has to be rotated, stop Keycloak and create a new temporary account in the same database, using the server's image and environment:
+
+```bash
+kc.sh bootstrap-admin service --optimized --client-id:env=KC_BOOTSTRAP_ADMIN_CLIENT_ID --client-secret:env=KC_BOOTSTRAP_ADMIN_CLIENT_SECRET
+```
+
+Start Keycloak and run `bootstrap` with the new `UYE_CONFIG_CLIENT_SECRET`. The Grafana secret needs no such step: change it in both places and run `bootstrap`.
+
+An administrator who lost every second factor needs another administrator to delete their OTP credential, or the same temporary account.
+
+## Upgrades
+
+Keycloak migrates its schema at the first start of a new version. **An executor rollback restores the old image but not the old schema**, so the old version may not start or may damage data. Recovery then means restoring the `keycloak` database from a dump.
+
+- Patch releases arrive through Dependabot. Read the migration notes before merging: 26.8.2 changed the Admin API in a patch release.
+- Minor and major releases are manual: take a fresh `pg-backup` run, check that it is complete, merge, then watch the first start.
+- Pick the keycloak-config-cli tag `<cli>-<keycloak>` built for the same minor version.
+- `tests/upgrade.sh` upgrades a database with real users from the released images. It proves the way forward only.

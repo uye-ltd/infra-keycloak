@@ -1,0 +1,79 @@
+# Public realm for applications. Registration opens last, in stage 4.
+realm: uye
+enabled: true
+displayName: UYE
+registrationAllowed: false
+registrationEmailAsUsername: true
+loginWithEmailAllowed: true
+duplicateEmailsAllowed: false
+editUsernameAllowed: false
+verifyEmail: false          # stage 2, with smtpServer
+resetPasswordAllowed: false # stage 2, with smtpServer
+rememberMe: true
+sslRequired: external
+
+accessTokenLifespan: 300
+ssoSessionIdleTimeout: 2592000
+ssoSessionMaxLifespan: 2592000
+ssoSessionIdleTimeoutRememberMe: 2592000
+ssoSessionMaxLifespanRememberMe: 2592000
+
+attributes:
+  adminEventsExpiration: "2592000"
+
+bruteForceProtected: true
+permanentLockout: false
+failureFactor: 10
+waitIncrementSeconds: 60
+maxFailureWaitSeconds: 900
+maxDeltaTimeSeconds: 43200
+quickLoginCheckMilliSeconds: 1000
+minimumQuickLoginWaitSeconds: 60
+
+passwordPolicy: length(12) and notUsername(undefined) and notEmail(undefined)
+
+otpPolicyType: totp
+otpPolicyAlgorithm: HmacSHA1
+otpPolicyDigits: 6
+otpPolicyPeriod: 30
+otpPolicyLookAheadWindow: 1
+otpPolicyCodeReusable: false
+
+# The RP ID is permanent: changing it invalidates every registered passkey.
+webAuthnPolicyPasswordlessRpEntityName: UYE
+webAuthnPolicyPasswordlessRpId: $(env:WEBAUTHN_RP_ID:-uye.rocks)
+webAuthnPolicyPasswordlessResidentKey: required
+webAuthnPolicyPasswordlessUserVerificationRequirement: required
+webAuthnPolicyPasswordlessPasskeysEnabled: true
+
+internationalizationEnabled: true
+supportedLocales: [ru, en]
+defaultLocale: ru
+
+eventsEnabled: true
+eventsExpiration: 2592000
+eventsListeners: [jboss-logging]
+adminEventsEnabled: true
+adminEventsDetailsEnabled: true
+
+# The built-in browser flow already offers passkeys and asks for TOTP when the user set it up.
+requiredActions:
+  - alias: webauthn-register-passwordless
+    name: Webauthn Register Passwordless
+    providerId: webauthn-register-passwordless
+    enabled: true
+    defaultAction: false
+    priority: 80
+  - alias: webauthn-register
+    name: Webauthn Register
+    providerId: webauthn-register
+    enabled: false
+    defaultAction: false
+    priority: 70
+
+clients:
+  - clientId: admin-cli
+    directAccessGrantsEnabled: false
+
+# Later stages add here: smtpServer (2), application clients and roles (3),
+# identityProviders with Google and the Turnstile registration flow (4).

@@ -1,0 +1,37 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']
+
+  # Patch releases only. A minor or major release migrates the database schema and is upgraded by
+  # hand after a fresh backup; see README, Upgrades.
+  - package-ecosystem: docker
+    directory: /docker/keycloak
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+
+  # The config-cli tag is <cli version>-<Keycloak version>; check the pair by hand.
+  - package-ecosystem: docker
+    directory: /docker/config
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+
+  # Local and CI stack only.
+  - package-ecosystem: docker-compose
+    directory: /docker
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']

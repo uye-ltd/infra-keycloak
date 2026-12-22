@@ -1,0 +1,78 @@
+name: infra-keycloak
+
+# Local development only; production uses root-owned manifests from infra-ansible.
+# The keycloak service has the same hardening as production, so tests cover that contract.
+services:
+  postgres:
+    image: docker.io/library/postgres:18@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+    environment:
+      POSTGRES_USER: keycloak_owner
+      POSTGRES_DB: keycloak
+      POSTGRES_PASSWORD: ${KC_DB_PASSWORD:-}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "keycloak_owner", "-d", "keycloak"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  keycloak:
+    image: ${KEYCLOAK_IMAGE:-infra-keycloak/keycloak:local}
+    pull_policy: never
+    build:
+      context: ./keycloak
+    environment:
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak_owner
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:-}
+      KC_HOSTNAME: ${KC_HOSTNAME:-http://localhost:8016}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HTTP_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_CLIENT_ID: ${KC_BOOTSTRAP_ADMIN_CLIENT_ID:-uye-bootstrap}
+      KC_BOOTSTRAP_ADMIN_CLIENT_SECRET: ${KC_BOOTSTRAP_ADMIN_CLIENT_SECRET:-}
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-8016}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+      - /opt/keycloak/data:size=64m,uid=1000,gid=0,mode=0700
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Run on demand: docker compose run --rm config <apply|bootstrap|create-admin>
+  config:
+    profiles: [job]
+    image: ${KEYCLOAK_CONFIG_IMAGE:-infra-keycloak/keycloak-config:local}
+    pull_policy: never
+    build:
+      context: ./config
+    environment:
+      KEYCLOAK_URL: http://keycloak:8080
+      KC_BOOTSTRAP_ADMIN_CLIENT_ID: ${KC_BOOTSTRAP_ADMIN_CLIENT_ID:-uye-bootstrap}
+      KC_BOOTSTRAP_ADMIN_CLIENT_SECRET: ${KC_BOOTSTRAP_ADMIN_CLIENT_SECRET:-}
+      UYE_CONFIG_CLIENT_SECRET: ${UYE_CONFIG_CLIENT_SECRET:-}
+      GRAFANA_CLIENT_SECRET: ${GRAFANA_CLIENT_SECRET:-}
+      WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-localhost}
+      UYE_ADMIN_USERNAME: ${UYE_ADMIN_USERNAME:-}
+      UYE_ADMIN_EMAIL: ${UYE_ADMIN_EMAIL:-}
+      UYE_ADMIN_TEMP_PASSWORD: ${UYE_ADMIN_TEMP_PASSWORD:-}
+    read_only: true
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+
+  # Catches outgoing mail once stage 2 adds smtpServer (host mailpit, port 1025).
+  mailpit:
+    image: docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+
+volumes:
+  postgres-data:
