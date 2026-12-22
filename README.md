@@ -79,6 +79,7 @@ A one-shot container without ports, for example `docker run --rm --network auth-
 | `bootstrap` | all variables of the first block | First run and every later run. Creates `uye-config`, applies all realms, removes the temporary account. Afterwards it equals `apply` |
 | `apply` | first block without `KC_BOOTSTRAP_*` | Applies all realms; fails if `uye-config` does not work |
 | `create-admin` | `UYE_CONFIG_CLIENT_SECRET` and the second block | Creates one person in `master` and `uye-internal`; leaves an existing user untouched |
+| `invite` | `UYE_CONFIG_CLIENT_SECRET` and the third block | Creates one person in `uye` if needed, grants `access` of `lexikon` and sends the invitation; see "Invitations" |
 
 | Variable | Value | Secret |
 |---|---|---|
@@ -93,6 +94,11 @@ A one-shot container without ports, for example `docker run --rm --network auth-
 |---|---|---|
 | `UYE_ADMIN_USERNAME`, `UYE_ADMIN_EMAIL` | the person | personal data |
 | `UYE_ADMIN_TEMP_PASSWORD` | temporary password, replaced at first login | yes |
+
+| Variable | Value | Secret |
+|---|---|---|
+| `UYE_INVITE_EMAIL` | the person | personal data |
+| `UYE_INVITE_FIRST_NAME`, `UYE_INVITE_LAST_NAME` | optional, used only for a new user; without them the link asks for the name | personal data |
 
 Every value marked secret, except the database and temporary passwords, must be 64 lowercase hex characters (`openssl rand -hex 32`); the job refuses others. `docker run --env-file` does not strip quotes, so write bare `KEY=value` lines. Leave `WEBAUTHN_RP_ID` unset in production: the default is `uye.rocks`, and changing it later invalidates every passkey.
 
@@ -133,7 +139,7 @@ The client belongs to [uye-gate](https://github.com/uye-ltd/uye-gate), which kee
 | Access token | `aud` is `lexikon-api`, `azp` is `lexikon`; `sub`, `email`, `email_verified`; valid for 5 minutes |
 | Role claim | `roles` in the access token: `["access"]`; absent when the user has no role |
 
-Nobody gets `access` by default. Give it in the console: Users, Role mapping, client role `lexikon` `access`. It applies with the next token, within 5 minutes, and the job never removes it.
+Nobody gets `access` by default. `invite` grants it, and so does the console: Users, Role mapping, client role `lexikon` `access`. It applies with the next token, within 5 minutes, and the job never removes it.
 
 ## Mail
 
@@ -150,6 +156,18 @@ Nobody gets `access` by default. Give it in the console: Users, Role mapping, cl
 - **`master` does not depend on mail:** whoever reads a mailbox must not reach the server administrator. Lost access goes through "Recovery".
 - `create-admin` marks the address as verified, so the first administrator needs no mail. A changed address must be verified again. If mail does not work, set "Email verified" in the console of `master`.
 - A user created by hand gets a verification mail at the first login, unless "Email verified" is set.
+
+### Invitations
+
+Registration is off, so people come in through `invite`. On the server run `playbooks/keycloak-invite.yml` of infra-ansible, which asks for the address.
+
+- Keycloak sends one mail with a link that works once within 3 days. It verifies the address and asks for a password, then shows a link to Lexikon. It opens no session.
+- `invite` never sets a password and never marks an address as verified. Only opening the link does that.
+- Repeat it to send the mail again. An older unused link stays valid until its 3 days are over.
+- Someone who can already log in gets only the role. If their address is not verified, the mail asks for that alone and their password stays.
+- A disabled user is refused and stays disabled.
+- If the mail cannot be handed to the relay, the command fails after granting the role. Repeat it.
+- The output never contains the address or the name. Keycloak's own event log does contain the address.
 
 ## First run
 

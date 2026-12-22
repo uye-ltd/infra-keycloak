@@ -489,6 +489,74 @@ def verify_email():
     expect(account_login("uye").password(name, PASSWORD).code, "uye: then the login completes")
 
 
+def has_access(name):
+    roles = config("GET", f"uye/users/{config.user_id('uye', name)}/role-mappings").get("clientMappings", {})
+    return [role["name"] for role in roles.get("lexikon", {}).get("mappings", [])] == ["access"]
+
+
+def accept_invitation(browser, password=PASSWORD, asks_name=False):
+    """From the opened link through "Click here to proceed" and the forms to the last page."""
+    browser.open(re.search(r'href="([^"]+action-token[^"]+)"', browser.text).group(1).replace("&amp;", "&"))
+    if password:
+        change_password(browser, password)
+    if asks_name:
+        browser.submit("kc-update-profile-form", firstName="Test", lastName="User")
+    expect(browser.code is None and 'href="https://lexikon.uye.rocks/"' in browser.text,
+           "invite: the last page links to Lexikon and opens no session")
+
+
+def lexikon_roles(name, password=PASSWORD):
+    browser = Browser().authorize("uye", "lexikon", LEXIKON_REDIRECT).password(name, password)
+    if not browser.code:
+        return None
+    return claims(browser.redeem("uye", "lexikon", os.environ["LEXIKON_CLIENT_SECRET"])[1]["access_token"]).get("roles")
+
+
+def invite_seed():
+    """Accounts that existed before their invitation."""
+    create_user("uye", "password-only@example.com", emailVerified=False)
+    create_user("uye", "disabled@example.com", enabled=False)
+
+
+def invited():
+    """One step of the invitation; stack.sh runs `invite` before each."""
+    step, new = sys.argv[2], "new.person@example.com"
+    account = lambda name: config("GET", f"uye/users/{config.user_id('uye', name)}")
+    if step == "new":
+        user = account(new)
+        expect(not user["emailVerified"] and user["enabled"] and has_access(new),
+               "invite: the user exists with the role access, the address is not verified")
+        expect((user["firstName"], user["lastName"]) == ("O'Hara", "Гость"), "invite: the names arrive unchanged")
+        expect(not config("GET", f"uye/users/{user['id']}/credentials"), "invite: no password is set")
+        token = claims(re.search(r"key=([^&\s]+)", link(new, 1)).group(1))
+        expect(token["exp"] - token["iat"] == 3 * 86400, "invite: the link works for 3 days")
+    elif step == "again":
+        url = link(new, 2)
+        browser = mail_browser("uye").open(url)
+        accept_invitation(browser)
+        expect(account(new)["emailVerified"], "invite: opening the link verified the address")
+        expect(lexikon_roles(new) == ["access"], "invite: then the login to Lexikon works with the role")
+        browser = mail_browser("uye").open(url)
+        expect("kc-passwd-update-form" not in browser.forms and "action-token" not in browser.text, "invite: the link works once")
+    elif step == "finished":
+        expect(len(mails(new)) == 2 and lexikon_roles(new) == ["access"], "invite: no third mail, the password still works")
+    elif step == "nameless":
+        accept_invitation(mail_browser("uye").open(link("nameless@example.com", 1)), asks_name=True)
+        expect(lexikon_roles("nameless@example.com") == ["access"], "invite: without names the link asks for them")
+    elif step == "password-only":
+        name = "password-only@example.com"
+        expect(not account(name)["emailVerified"] and has_access(name), "invite: a repeated invitation verifies nothing by itself")
+        accept_invitation(mail_browser("uye").open(link(name, 1)), password=None)
+        expect(account(name)["emailVerified"] and lexikon_roles(name) == ["access"],
+               "invite: a user with a password only verifies the address and keeps the password")
+    elif step == "disabled":
+        expect(not account("disabled@example.com")["enabled"] and not has_access("disabled@example.com")
+               and not mails("disabled@example.com"), "invite: a disabled user stays disabled, without access or mail")
+    elif step == "no-mail":
+        link("no-mail@example.com", 1)
+        expect(has_access("no-mail@example.com"), "invite: repeated after a mail failure, it completes")
+
+
 def uye_login():
     create_user("uye", "person@example.com")
     browser = Browser().authorize("uye", "account-console", f"{PUBLIC}/realms/uye/account/")

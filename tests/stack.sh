@@ -95,6 +95,37 @@ check lexikon-client
 check verify-email
 check reset
 
+step 'invitation'
+# invite <step of the check> <line expected in the output>: run the job, then look at the result.
+invite() {
+  quiet_job invite || { cat "$tmp/job.log"; fail 'invite failed'; }
+  grep -q "$2" "$tmp/job.log" || { cat "$tmp/job.log"; fail "'$2' was not reported"; }
+  if grep -qiE "${UYE_INVITE_EMAIL%@*}|${UYE_INVITE_LAST_NAME:-no-name}" "$tmp/job.log"; then fail 'personal data in the output of the job'; fi
+  check invited "$1"
+}
+UYE_INVITE_EMAIL='' refused invite
+UYE_INVITE_EMAIL='not an address' refused invite
+# "Guest" in Cyrillic letters, as bytes: the names must survive whatever the locale is.
+UYE_INVITE_LAST_NAME="$(printf '\320\223\320\276\321\201\321\202\321\214')"
+export UYE_INVITE_EMAIL=New.Person@example.com UYE_INVITE_FIRST_NAME="O'Hara" UYE_INVITE_LAST_NAME
+invite new 'invitation sent'
+invite again 'invitation sent'
+invite finished 'can log in already, no mail sent'
+export UYE_INVITE_EMAIL=nameless@example.com UYE_INVITE_FIRST_NAME='' UYE_INVITE_LAST_NAME=''
+invite nameless 'invitation sent'
+check invite-seed
+export UYE_INVITE_EMAIL=password-only@example.com
+invite password-only 'invitation sent'
+UYE_INVITE_EMAIL=disabled@example.com refused invite
+grep -q 'the user is disabled, left unchanged' "$tmp/job.log" || fail 'a disabled user was not reported'
+check invited disabled
+compose stop mailpit >/dev/null 2>&1
+UYE_INVITE_EMAIL=no-mail@example.com refused invite
+grep -q 'could not send the mail' "$tmp/job.log" || fail 'a lost mail was not reported'
+compose up -d --wait mailpit >/dev/null 2>&1
+export UYE_INVITE_EMAIL=no-mail@example.com
+invite no-mail 'invitation sent'
+
 step 'restart'
 compose restart keycloak >/dev/null 2>&1
 compose up -d --wait >/dev/null 2>&1
