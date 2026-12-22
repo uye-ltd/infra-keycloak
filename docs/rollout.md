@@ -43,7 +43,6 @@ Status: merged, released and installed on `uye-home` at `2d8fef8`.
 
 ### Left for later stages
 
-- Stage 2: `smtpServer`, `verifyEmail`, `resetPasswordAllowed`. The reset flow in `uye-internal` must keep the second factor.
 - Stage 4: registration, Google, Turnstile, themes. The Dockerfile marks where the jars go.
 
 ## Stage 1B: infra-postgres and infra-ansible
@@ -71,9 +70,14 @@ Status: done. [infra-postgres#9](https://github.com/uye-ltd/infra-postgres/pull/
 
 ## Stage 1C: infra-edge, Grafana login, metrics
 
-Status: pull requests open, nothing merged or run: [infra-edge#10](https://github.com/uye-ltd/infra-edge/pull/10), [infra-ansible#12](https://github.com/uye-ltd/infra-ansible/pull/12), [infra-observability#8](https://github.com/uye-ltd/infra-observability/pull/8), [infra-telemetry#8](https://github.com/uye-ltd/infra-telemetry/pull/8).
+Status: merged and live: [infra-edge#10](https://github.com/uye-ltd/infra-edge/pull/10), [infra-ansible#12](https://github.com/uye-ltd/infra-ansible/pull/12), [infra-telemetry#8](https://github.com/uye-ltd/infra-telemetry/pull/8), [infra-observability#8](https://github.com/uye-ltd/infra-observability/pull/8) and [infra-observability#11](https://github.com/uye-ltd/infra-observability/pull/11).
 
-### Order
+Checked on the server: `auth.uye.rocks` answers on LAN and with 403 from outside, the edge log redacts query strings, Keycloak metrics are up, and Grafana's Keycloak button leads to the login form of `uye-internal`. Open: a full login with a real user, until the first administrator exists.
+
+- infra-observability#11: Grafana replaced its bundled data source plugins from the internet at every start and could lose one when the 64 MB `/tmp` was full. This caused the unstable stack test. `preinstall_auto_update` is now `false`.
+- The executor status `cosign failed (11)` means that the newest commit on `main` has no published image yet: CI is running or has failed. It clears after the release.
+
+### Order used
 
 1. Merge the infra-keycloak pull request with this entry first or much later. Every merge here releases new images and restarts Keycloak.
 2. Merge infra-edge#10 and wait for `ok`. `https://auth.uye.rocks` must work before Grafana sends anyone there. The edge container is recreated: all sites pause for a few seconds.
@@ -96,3 +100,33 @@ Then check: login with the first administrator, the local `admin` login, 403 for
 
 - `infra-observability/tests/login.sh` pins the Keycloak images and a commit of this repository, whose Compose file and `tests/keycloak_client.py` and `tests/checks.py` it uses. Update the pins after changing the realm.
 - Stage 4 opens only parts of `auth.uye.rocks`; today `private-sites-access.conf` covers the whole site.
+
+## Stage 2: outgoing mail
+
+Status: pull requests open, nothing merged or run: [uye-mail#1](https://github.com/uye-ltd/uye-mail/pull/1), [infra-ansible#13](https://github.com/uye-ltd/infra-ansible/pull/13), the infra-keycloak pull request with this entry, [infra-observability#12](https://github.com/uye-ltd/infra-observability/pull/12).
+
+### Order
+
+1. Protect `main` of uye-mail (required checks `lint` and `stack`) and merge uye-mail#1. Wait for CI, then make the GHCR package `uye-mail-relay` public. Nothing runs on the server yet.
+2. Merge infra-ansible#13, update the checkout and run `uye-mail.yml` (`--check --diff` first) on the machine with the Keychain item `uye-mail-brevo-smtp`. It creates `mail-net`, installs Keycloak's new manifest and starts the relay. The running Keycloak is not touched.
+3. Set `uye_deploy_uye_mail_enabled: true` in infra-ansible `host_vars`. Until then any other `uye_deploy` playbook drops the group from `targets.json`.
+4. Merge the infra-keycloak pull request. The executor recreates a service only when its image changes, and here it does: Keycloak restarts with the new manifest, on `mail-net`, and only then the hook applies the realms. Logins pause for about a minute. Merged before step 2, Keycloak would run without `mail-net` and lose every mail until its next release.
+5. infra-observability#12 at any time; it recreates the four services there.
+
+Then check: a password reset in `uye-internal` arrives in Gmail with `dkim=pass` and `dmarc=pass`, `up{job="uye-mail"} == 1`, and the relay log shows `Verified TLS connection` and `status=sent`.
+
+### Decisions beyond the plan
+
+- **Own reset flow in all realms.** Keycloak's built-in flow resets TOTP by email. `reset-credentials-mfa` asks for an existing second factor first and opens no session. `uye` uses it too, because the uyepress administrator will live there.
+- **`master` has no mail**, so mail trouble or a stolen mailbox cannot affect the server administrator.
+- `mail-net` belongs to the infra-keycloak group in infra-ansible. Keycloak's manifest names the network, so it must exist even where uye-mail is not installed.
+- `mail-net` has a fixed subnet, `172.22.2.0/24`: the relay listens on and trusts exactly this range.
+- The relay accepts only `uye.rocks`, no subdomains, and refuses mail above 60 recipients an hour or 280 a day instead of queueing it.
+- Recipients do not appear in the relay's log. Keycloak's own event log still contains usernames and addresses.
+
+### For later stages
+
+- Other senders join `mail-net` and use `uye-mail:25` with a sender at `uye.rocks`.
+- Stage 4: anyone who can open the reset page can use up the hourly limit. Turnstile and the edge limits must cover it before the realm goes public.
+- Update the Keycloak pins in `infra-observability/tests/login.sh` after this release.
+- DMARC is `p=none`; tighten it after some weeks of clean reports.
