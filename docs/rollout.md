@@ -183,3 +183,36 @@ Then check: a login, a request with and without the role, a logout, and that a l
 - A client for uyepress: README of uye-gate, "Add a site". Raise `MAX_BODY_BYTES` there and `client_max_body_size` at the edge for cover uploads.
 - Update the Keycloak pins and the job's variables in `infra-observability/tests/login.sh` after this release; the job needs `LEXIKON_CLIENT_SECRET`.
 - uye-gate's CI pins a commit of this repository for its end-to-end test. Raise it after changing the client.
+
+## Stage 3B: Lexikon
+
+Status: pull requests open, nothing merged or run: [lexikon#1](https://github.com/rwrotson/lexikon/pull/1) (backend) and [lexikon#2](https://github.com/rwrotson/lexikon/pull/2) (web). The backend's contract is the section "Login through Keycloak" in its `backend/docs/deployment.md`.
+
+### Order
+
+**Every push to `main` of lexikon releases both images.** Only the time of the merge keeps the order, so lexikon#2 stays open until step 4.
+
+1. Merge lexikon#1. The login through Keycloak is off without its variables; the migration `0007_oidc_subject` runs at the start of the container.
+2. infra-ansible: add the variables and networks below. The gate runs by then (stage 3A, steps 1 to 5).
+3. Give the role `access` to those who use Lexikon now. Their verified email in Keycloak must be the one in Lexikon.
+4. Merge lexikon#2 and infra-edge together. Between the two nobody can start a login on the web; open sessions and the macOS app go on.
+
+### For infra-ansible and infra-edge (3C)
+
+- Variables of the backend: `APP_KEYCLOAK__ISSUER=https://auth.uye.rocks/realms/uye` and `APP_KEYCLOAK__INTERNAL_URL=http://keycloak:8080/realms/uye`. Both or none. No new secret.
+- Networks of the backend: the present ones, `auth-net` for the keys, and the internal network shared with the gate, alias `lexikon-api`.
+- Edge, on the Lexikon host: `/api/` with `Authorization: Bearer lx_…` to `127.0.0.1:8014`; `/auth/` and the rest of `/api/` to `127.0.0.1:8017`; everything else to `127.0.0.1:8015`. Keep `client_max_body_size 1m`.
+- **Rolling the backend back needs a downgrade first.** An image from before lexikon#1 does not start on the migrated database, and this includes an automatic rollback by the executor; the macOS app is then down too. Run `alembic downgrade 0006_review_snapshots` with the new image as `lexikon_owner`, then start the old one. This drops only the links to Keycloak; the next login makes them again by email. To switch only the new login off, remove the two variables instead.
+- Rolling back the web needs the old edge routes as well.
+
+### Decisions beyond the plan
+
+- **The password login of the backend still works.** The web form is gone, but `POST /api/v1/auth/login` gives anyone with a Lexikon password a session of 30 days, without Keycloak, second factor or role. Sessions opened before the change go on too. Remove it in a later release.
+- The login page waits for a button and never starts a login by itself, so an error cannot loop.
+- A first login links by verified email or creates an account, and needs the role. An email that belongs to an account linked to another `sub` is refused: a Keycloak account that was deleted and made again must be unlinked by hand in `users.oidc_subject`.
+- A later change of the verified email in Keycloak is copied, unless another account has that address.
+- API tokens are made by `lexikon-admin create-token`, also for accounts without a password. The macOS app has no password login and does not change.
+
+### For later stages
+
+- Taking the role away or disabling a Keycloak account does not revoke `lx_` tokens; there is no command for it yet, only a deletion from `api_tokens`.
