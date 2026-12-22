@@ -137,8 +137,62 @@ requiredActions:
     priority: 70
 
 clients:
+  # uye-gate logs users in for Lexikon and passes the access token on to its backend.
+  - clientId: lexikon
+    name: Lexikon
+    enabled: true
+    protocol: openid-connect
+    publicClient: false
+    clientAuthenticatorType: client-secret
+    secret: $(env:LEXIKON_CLIENT_SECRET)
+    standardFlowEnabled: true
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    fullScopeAllowed: false
+    rootUrl: https://lexikon.uye.rocks
+    baseUrl: /
+    redirectUris: [https://lexikon.uye.rocks/auth/callback]
+    webOrigins: []
+    frontchannelLogout: false
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: https://lexikon.uye.rocks/
+      # Inside auth-net. One address serves every site: the gate finds the site by the audience.
+      backchannel.logout.url: http://uye-gate:8000/internal/backchannel-logout
+      backchannel.logout.session.required: "true"
+    defaultClientScopes: [basic, acr, email]
+    optionalClientScopes: []
+    protocolMappers:
+      # The backend accepts a token only with this audience. ID tokens carry the client ID instead.
+      - name: lexikon-api-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        config:
+          included.custom.audience: lexikon-api
+          id.token.claim: "false"
+          access.token.claim: "true"
+          introspection.token.claim: "true"
+      # The claim "roles" is ["access"], or absent when the owner has not granted access.
+      - name: lexikon-roles
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-client-role-mapper
+        config:
+          usermodel.clientRoleMapping.clientId: lexikon
+          claim.name: roles
+          jsonType.label: String
+          multivalued: "true"
+          id.token.claim: "false"
+          access.token.claim: "true"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
   - clientId: admin-cli
     directAccessGrantsEnabled: false
 
-# Later stages add here: application clients and roles (3),
-# identityProviders with Google and the Turnstile registration flow (4).
+roles:
+  client:
+    lexikon:
+      - name: access
+        description: May use Lexikon; granted by hand
+
+# Stage 4 adds here: identityProviders with Google and the Turnstile registration flow.

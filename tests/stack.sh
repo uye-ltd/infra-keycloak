@@ -39,6 +39,8 @@ grep -q 'run bootstrap' "$tmp/job.log" || fail 'unclear message before bootstrap
 GRAFANA_CLIENT_SECRET='' refused bootstrap
 grep -q 'missing environment variable: GRAFANA_CLIENT_SECRET' "$tmp/job.log" || fail 'missing secret not reported'
 GRAFANA_CLIENT_SECRET=short refused bootstrap
+LEXIKON_CLIENT_SECRET='' refused bootstrap
+grep -q 'missing environment variable: LEXIKON_CLIENT_SECRET' "$tmp/job.log" || fail 'missing Lexikon secret not reported'
 echo '  ok: apply before bootstrap, a missing secret and a malformed secret are refused'
 
 step 'interrupted bootstrap resumes'
@@ -89,6 +91,7 @@ check mfa
 check password-grant
 check registration
 check uye-login
+check lexikon-client
 check verify-email
 check reset
 
@@ -100,7 +103,8 @@ compose logs --no-color keycloak > "$tmp/keycloak.log"
 grep -q 'type="LOGIN"' "$tmp/keycloak.log" || fail 'successful logins are not logged'
 grep -q 'operationType="CREATE"' "$tmp/keycloak.log" || fail 'admin events are not logged'
 job apply > "$tmp/job.log" 2>&1
-for name in KC_DB_PASSWORD KC_BOOTSTRAP_ADMIN_CLIENT_SECRET UYE_CONFIG_CLIENT_SECRET GRAFANA_CLIENT_SECRET; do
+for name in KC_DB_PASSWORD KC_BOOTSTRAP_ADMIN_CLIENT_SECRET UYE_CONFIG_CLIENT_SECRET GRAFANA_CLIENT_SECRET \
+  LEXIKON_CLIENT_SECRET; do
   if grep -qF "${!name}" "$tmp/keycloak.log" "$tmp/job.log"; then fail "$name is in a log"; fi
 done
 echo '  ok: login and admin events are logged, secrets are not'

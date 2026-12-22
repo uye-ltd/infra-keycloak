@@ -13,6 +13,7 @@ REDIRECT = "https://grafana.uye.rocks/login/generic_oauth"
 INTERNAL_REALM = "uye-internal"
 PASSWORD = "correct-horse-battery"
 GRAFANA_SECRET = os.environ["GRAFANA_CLIENT_SECRET"]
+LEXIKON_REDIRECT = "https://lexikon.uye.rocks/auth/callback"
 config = Admin("uye-config", os.environ["UYE_CONFIG_CLIENT_SECRET"])
 temporary = Admin(os.environ["KC_BOOTSTRAP_ADMIN_CLIENT_ID"], os.environ["KC_BOOTSTRAP_ADMIN_CLIENT_SECRET"])
 
@@ -160,6 +161,7 @@ def manual_state():
     create_user(INTERNAL_REALM, "manual-user")
     assign_client_role(INTERNAL_REALM, "manual-user", "grafana", "viewer")
     create_user("uye", "manual@example.com")
+    assign_client_role("uye", "manual@example.com", "lexikon", "access")
     config("POST", "uye/roles", {"name": "manual-role"})
     config("POST", "uye/clients", {"clientId": "manual-client", "publicClient": True})
     config("POST", "uye/groups", {"name": "manual-group"})
@@ -172,6 +174,7 @@ def manual_survives():
     names = lambda realm, user: json.dumps(config("GET", f"{realm}/users/{config.user_id(realm, user)}/role-mappings"))
     expect('"viewer"' in names(INTERNAL_REALM, "manual-user"), "manually assigned Grafana role survives")
     expect('"manual-role"' in names("uye", "manual@example.com"), "manually assigned realm role survives")
+    expect('"access"' in names("uye", "manual@example.com"), "manually granted Lexikon access survives")
     expect(config.client_uuid("uye", "manual-client"), "manually created client survives")
     expect([g for g in config("GET", "uye/groups") if g["name"] == "manual-group"], "manually created group survives")
 
@@ -185,10 +188,13 @@ def drift():
     client = config("GET", f"{INTERNAL_REALM}/clients?clientId=grafana")[0]
     client["redirectUris"] = ["https://evil.example/*"]
     config("PUT", f"{INTERNAL_REALM}/clients/{client['id']}", client)
+    client = config("GET", "uye/clients?clientId=lexikon")[0]
+    client["attributes"]["backchannel.logout.url"] = "https://evil.example/"
+    config("PUT", f"uye/clients/{client['id']}", {**client, "fullScopeAllowed": True})
     flow = config("GET", f"{INTERNAL_REALM}/authentication/flows/browser-mfa/executions")
     otp = next(e for e in flow if e.get("providerId") == "auth-otp-form" and e["requirement"] == "REQUIRED")
     config("PUT", f"{INTERNAL_REALM}/authentication/flows/browser-mfa/executions", {**otp, "requirement": "DISABLED"})
-    print("  registration, token lifetime, login and reset flows, mail server, redirect URI and MFA step changed by hand")
+    print("  registration, token lifetime, login and reset flows, mail server, clients and MFA step changed by hand")
 
 
 # --- logins --------------------------------------------------------------------------------
@@ -497,6 +503,45 @@ def uye_login():
             expect(": 400 " in str(error), f"uye: a password {reason} is refused")
         else:
             raise AssertionError(f"password {reason} was accepted")
+
+
+def lexikon_client():
+    """What uye-gate and the Lexikon backend rely on. The gate's own tests cover its login and logout."""
+    def login():
+        return Browser().authorize("uye", "lexikon", LEXIKON_REDIRECT)
+
+    def tokens(browser):
+        status, answer = browser.redeem("uye", "lexikon", os.environ["LEXIKON_CLIENT_SECRET"])
+        expect(status == 200, "lexikon: the gate redeems the code at the internal URL")
+        return claims(answer["access_token"]), claims(answer["id_token"])
+
+    create_user("uye", "reader@example.com")
+    # A role elsewhere must not leak into the token: fullScopeAllowed is off.
+    config("POST", "uye/roles", {"name": "unrelated-role"})
+    config("POST", f"uye/users/{config.user_id('uye', 'reader@example.com')}/role-mappings/realm",
+           [config("GET", "uye/roles/unrelated-role")])
+    access, identity = tokens(login().password("reader@example.com", PASSWORD))
+    expect(access["iss"] == identity["iss"] == f"{PUBLIC}/realms/uye", "lexikon: both tokens have the public issuer")
+    expect(access["aud"] == "lexikon-api" and identity["aud"] == "lexikon",
+           "lexikon: only the access token has the audience of the backend")
+    expect(access["sub"] and access["email"] == "reader@example.com" and access["email_verified"] is True,
+           "lexikon: the access token has sub, email and email_verified")
+    expect("roles" not in access and "unrelated-role" not in json.dumps(access),
+           "lexikon: no roles claim before access is granted, no other roles")
+    expect(identity["nonce"] == "n" and identity["sid"], "lexikon: the ID token has the nonce and the session ID")
+
+    assign_client_role("uye", "reader@example.com", "lexikon", "access")
+    access, _ = tokens(login().password("reader@example.com", PASSWORD))
+    expect(access["roles"] == ["access"], "lexikon: a granted role arrives as roles=['access']")
+
+    browser = Browser().authorize("uye", "lexikon", LEXIKON_REDIRECT, code_challenge=None, code_challenge_method=None)
+    expect("kc-form-login" not in browser.forms and "error=invalid_request" in browser.url, "lexikon: login without PKCE is refused")
+    for redirect in ("https://lexikon.uye.rocks/", LEXIKON_REDIRECT + "/x", LEXIKON_REDIRECT.replace("https", "http")):
+        browser = Browser().authorize("uye", "lexikon", redirect)
+        expect(browser.status == 400 and not browser.forms, f"lexikon: redirect to {redirect} is refused")
+    status, answer = token_request("uye", {"grant_type": "client_credentials", "client_id": "lexikon",
+                                           "client_secret": os.environ["LEXIKON_CLIENT_SECRET"]})
+    expect(status in (400, 401) and "access_token" not in answer, "lexikon: the client gets no token without a user")
 
 
 def human_admin():

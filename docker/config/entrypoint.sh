@@ -96,7 +96,7 @@ apply() {
 }
 
 cmd_apply() {
-  require_secret UYE_CONFIG_CLIENT_SECRET GRAFANA_CLIENT_SECRET
+  require_secret UYE_CONFIG_CLIENT_SECRET GRAFANA_CLIENT_SECRET LEXIKON_CLIENT_SECRET
   wait_ready
   config_client_works || die "$CONFIG_CLIENT cannot use the Admin API; run bootstrap"
   apply
@@ -105,7 +105,7 @@ cmd_apply() {
 cmd_bootstrap() {
   local id
   require KC_BOOTSTRAP_ADMIN_CLIENT_ID
-  require_secret KC_BOOTSTRAP_ADMIN_CLIENT_SECRET UYE_CONFIG_CLIENT_SECRET GRAFANA_CLIENT_SECRET
+  require_secret KC_BOOTSTRAP_ADMIN_CLIENT_SECRET UYE_CONFIG_CLIENT_SECRET GRAFANA_CLIENT_SECRET LEXIKON_CLIENT_SECRET
   [ "$KC_BOOTSTRAP_ADMIN_CLIENT_ID" != "$CONFIG_CLIENT" ] || die 'the temporary client needs its own ID'
   wait_ready
 
