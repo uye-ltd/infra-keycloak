@@ -1,0 +1,217 @@
+# Administration only. Session and token lifetimes stay at Keycloak's short defaults on purpose.
+realm: master
+enabled: true
+displayName: UYE Admin
+registrationAllowed: false
+resetPasswordAllowed: false
+rememberMe: false
+sslRequired: external
+
+attributes:
+  adminEventsExpiration: "2592000"
+
+# --- shared by master and uye-internal; tests/lint.sh requires both copies to be identical
+bruteForceProtected: true
+permanentLockout: false
+failureFactor: 5
+waitIncrementSeconds: 60
+maxFailureWaitSeconds: 900
+maxDeltaTimeSeconds: 43200
+quickLoginCheckMilliSeconds: 1000
+minimumQuickLoginWaitSeconds: 60
+
+passwordPolicy: length(12) and notUsername(undefined) and notEmail(undefined)
+
+otpPolicyType: totp
+otpPolicyAlgorithm: HmacSHA1
+otpPolicyDigits: 6
+otpPolicyPeriod: 30
+otpPolicyLookAheadWindow: 1
+otpPolicyCodeReusable: false
+
+# A passkey replaces password and TOTP, so the device must verify the user (PIN or biometrics).
+webAuthnPolicyPasswordlessRpEntityName: UYE
+webAuthnPolicyPasswordlessRpId: $(env:WEBAUTHN_RP_ID:-uye.rocks)
+webAuthnPolicyPasswordlessResidentKey: required
+webAuthnPolicyPasswordlessUserVerificationRequirement: required
+webAuthnPolicyPasswordlessPasskeysEnabled: true
+
+internationalizationEnabled: true
+supportedLocales: [ru, en]
+defaultLocale: ru
+
+eventsEnabled: true
+eventsExpiration: 2592000
+eventsListeners: [jboss-logging]
+adminEventsEnabled: true
+adminEventsDetailsEnabled: true
+
+browserFlow: browser-mfa
+directGrantFlow: direct-grant-denied
+
+# Password always needs a second factor; a passkey login does not. If the account has any second
+# factor, one of them must be presented. TOTP enrolment is offered only to an account with none,
+# so a stolen password cannot enrol a new device on an account that already has a passkey.
+authenticationFlows:
+  - alias: browser-mfa
+    description: Passkey, or password with a second factor
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: auth-cookie
+        requirement: ALTERNATIVE
+        priority: 10
+      - flowAlias: browser-mfa-forms
+        authenticatorFlow: true
+        requirement: ALTERNATIVE
+        priority: 20
+  - alias: browser-mfa-forms
+    description: Username with password or passkey, then the second factor
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: auth-username-password-form
+        requirement: REQUIRED
+        priority: 10
+      - flowAlias: browser-mfa-second-factor
+        authenticatorFlow: true
+        requirement: CONDITIONAL
+        priority: 20
+  - alias: browser-mfa-second-factor
+    description: Runs unless a passkey was used
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-credential
+        authenticatorConfig: browser-mfa-no-passkey
+        requirement: REQUIRED
+        priority: 10
+      - flowAlias: browser-mfa-challenge
+        authenticatorFlow: true
+        requirement: CONDITIONAL
+        priority: 20
+      - flowAlias: browser-mfa-enrol
+        authenticatorFlow: true
+        requirement: CONDITIONAL
+        priority: 30
+  - alias: browser-mfa-challenge
+    description: Ask for a second factor the account already has
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-user-configured
+        requirement: REQUIRED
+        priority: 10
+      - authenticator: auth-otp-form
+        requirement: ALTERNATIVE
+        priority: 20
+      - authenticator: webauthn-authenticator-passwordless
+        requirement: ALTERNATIVE
+        priority: 30
+      - authenticator: auth-recovery-authn-code-form
+        requirement: ALTERNATIVE
+        priority: 40
+  - alias: browser-mfa-enrol
+    description: The account has no second factor, so force TOTP setup
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-sub-flow-executed
+        authenticatorConfig: browser-mfa-not-challenged
+        requirement: REQUIRED
+        priority: 10
+      - authenticator: auth-otp-form
+        requirement: REQUIRED
+        priority: 20
+  # The password grant has no second factor, so no client may use it.
+  - alias: direct-grant-denied
+    description: Refuse the password grant
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: deny-access-authenticator
+        requirement: REQUIRED
+        priority: 10
+
+authenticatorConfig:
+  - alias: browser-mfa-no-passkey
+    config:
+      credentials: webauthn-passwordless
+      included: "false"
+  - alias: browser-mfa-not-challenged
+    config:
+      flow_to_check: browser-mfa-challenge
+      check_result: not-executed
+
+requiredActions:
+  - alias: CONFIGURE_TOTP
+    name: Configure OTP
+    providerId: CONFIGURE_TOTP
+    enabled: true
+    defaultAction: false
+    priority: 10
+    config:
+      add-recovery-codes: "true"
+  - alias: CONFIGURE_RECOVERY_AUTHN_CODES
+    name: Recovery Authentication Codes
+    providerId: CONFIGURE_RECOVERY_AUTHN_CODES
+    enabled: true
+    defaultAction: false
+    priority: 130
+  - alias: webauthn-register-passwordless
+    name: Webauthn Register Passwordless
+    providerId: webauthn-register-passwordless
+    enabled: true
+    defaultAction: false
+    priority: 80
+  # Security keys as a second factor are not part of the flow; only passkeys are.
+  - alias: webauthn-register
+    name: Webauthn Register
+    providerId: webauthn-register
+    enabled: false
+    defaultAction: false
+    priority: 70
+# --- end of the shared part
+
+clients:
+  # Service account of the configuration job. Since 26.8.2 the Admin API answers 401 to any
+  # client without the built-in kc-admin-api scope.
+  - clientId: uye-config
+    name: Configuration job
+    enabled: true
+    protocol: openid-connect
+    publicClient: false
+    clientAuthenticatorType: client-secret
+    secret: $(env:UYE_CONFIG_CLIENT_SECRET)
+    serviceAccountsEnabled: true
+    standardFlowEnabled: false
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    fullScopeAllowed: false # the admin role is in scopeMappings below
+    redirectUris: []
+    webOrigins: []
+    defaultClientScopes: [service_account, basic, roles, kc-admin-api]
+    optionalClientScopes: []
+  - clientId: admin-cli
+    directAccessGrantsEnabled: false
+
+scopeMappings:
+  - client: uye-config
+    roles: [admin]
+
+groups:
+  - name: platform-admins
+    realmRoles: [admin]
+
+# Service accounts only. People are never listed here: this repository is public.
+users:
+  - username: service-account-uye-config
+    enabled: true
+    serviceAccountClientId: uye-config
+    realmRoles: [admin, default-roles-master]
