@@ -7,7 +7,7 @@ import sys
 import time
 from urllib.parse import urlencode
 
-from keycloak_client import INTERNAL, PUBLIC, Admin, Browser, Passkey, Totp, claims, http_request, token_request
+from keycloak_client import INTERNAL, PUBLIC, Admin, Browser, Passkey, Totp, claims, http_request, mails, token_request
 
 REDIRECT = "https://grafana.uye.rocks/login/generic_oauth"
 INTERNAL_REALM = "uye-internal"
@@ -70,8 +70,14 @@ def settings():
         name, month = realm["realm"], 30 * 86400
         expect((realm["accessTokenLifespan"], realm["ssoSessionIdleTimeout"], realm["ssoSessionMaxLifespan"])
                == (300, month, month), f"{name}: 5 min tokens, 30 day sessions")
+        expect(realm["verifyEmail"] and realm["resetPasswordAllowed"] and realm["smtpServer"]["host"] == "uye-mail"
+               and realm["smtpServer"]["from"] == "no-reply@uye.rocks",
+               f"{name}: email verification and password reset through uye-mail")
+    expect(not master["smtpServer"] and not master["verifyEmail"] and not master["resetPasswordAllowed"],
+           "master: no mail, no password reset")
     for realm in (master, uye, internal):
         name = realm["realm"]
+        expect(realm["resetCredentialsFlow"] == "reset-credentials-mfa", f"{name}: the reset flow keeps the second factor")
         expect(realm["bruteForceProtected"] and not realm["registrationAllowed"]
                and "length(12)" in realm["passwordPolicy"] and "notEmail" in realm["passwordPolicy"],
                f"{name}: brute-force protection, password policy, no registration")
@@ -173,14 +179,16 @@ def manual_survives():
 def drift():
     """Weaken declared settings by hand; the next apply must put them back."""
     config("PUT", "uye", {"registrationAllowed": True, "accessTokenLifespan": 999})
-    config("PUT", INTERNAL_REALM, {"browserFlow": "browser"})
+    config("PUT", INTERNAL_REALM, {"browserFlow": "browser", "resetCredentialsFlow": "reset credentials",
+                                   "verifyEmail": False})
+    config("PUT", "uye", {"smtpServer": {"host": "evil.example", "from": "x@evil.example"}})
     client = config("GET", f"{INTERNAL_REALM}/clients?clientId=grafana")[0]
     client["redirectUris"] = ["https://evil.example/*"]
     config("PUT", f"{INTERNAL_REALM}/clients/{client['id']}", client)
     flow = config("GET", f"{INTERNAL_REALM}/authentication/flows/browser-mfa/executions")
     otp = next(e for e in flow if e.get("providerId") == "auth-otp-form" and e["requirement"] == "REQUIRED")
     config("PUT", f"{INTERNAL_REALM}/authentication/flows/browser-mfa/executions", {**otp, "requirement": "DISABLED"})
-    print("  registration, token lifetime, browser flow, redirect URI and MFA step changed by hand")
+    print("  registration, token lifetime, login and reset flows, mail server, redirect URI and MFA step changed by hand")
 
 
 # --- logins --------------------------------------------------------------------------------
@@ -285,6 +293,10 @@ def mfa():
     expect(browser.code is None and "webauth" in browser.forms and "kc-totp-settings-form" not in browser.forms,
            "with only a passkey, the password asks for the passkey and offers no TOTP setup")
     expect(passkey.authenticate(browser).code, "password and passkey complete the login")
+    request_reset(INTERNAL_REALM, "mfa-user")
+    browser = mail_browser(INTERNAL_REALM).open(link("mfa-user@example.com", 1))
+    expect("webauth" in browser.forms and "kc-passwd-update-form" not in browser.forms,
+           "with only a passkey, a reset link asks for the passkey before a new password")
 
 
 def choose(browser, authenticator):
@@ -362,6 +374,115 @@ def registration():
         expect(status in (401, 403), f"{realm}: anonymous client registration is refused")
 
 
+# --- mail ----------------------------------------------------------------------------------
+
+def account_login(realm, **extra):
+    return Browser().authorize(realm, "account-console", f"{PUBLIC}/realms/{realm}/account/", **extra)
+
+
+def link(address, number):
+    """The login link in the newest of `number` messages to an address."""
+    deadline = time.monotonic() + 15
+    while len(found := mails(address)) < number and time.monotonic() < deadline:
+        time.sleep(0.3)
+    if len(found) != number:
+        raise AssertionError(f"expected {number} messages to {address}, found {len(found)}")
+    if found[0]["From"]["Address"] != "no-reply@uye.rocks":
+        raise AssertionError(f"wrong sender: {found[0]['From']}")
+    return re.search(re.escape(PUBLIC) + r"/realms/\S+/login-actions/action-token\?\S+", found[0]["Text"]).group(0)
+
+
+def request_reset(realm, username):
+    """Open "Forgot password?" from the login page and ask for the link."""
+    browser = account_login(realm)
+    browser.open(browser.forms["kc-form-login"]["action"].replace("/authenticate", "/reset-credentials"))
+    return browser.submit("kc-reset-password-form", username=username)
+
+
+def mail_browser(realm):
+    """Another browser than the one that asked: a mail is often opened on the phone."""
+    browser = Browser()
+    browser.redirect_uri = f"{PUBLIC}/realms/{realm}/account/"
+    return browser
+
+
+def reset_cooldown(realm, seconds):
+    """Change the pause between two reset mails by hand; the next apply restores it."""
+    executions = config("GET", f"{realm}/authentication/flows/reset-credentials-mfa/executions")
+    key = next(e["authenticationConfig"] for e in executions if e.get("providerId") == "reset-credential-email")
+    settings = config("GET", f"{realm}/authentication/config/{key}")
+    settings["config"]["emailResendCooldownSeconds"] = str(seconds)
+    config("PUT", f"{realm}/authentication/config/{key}", settings)
+
+
+def change_password(browser, password):
+    return browser.submit("kc-passwd-update-form", **{"password-new": password, "password-confirm": password})
+
+
+def reset():
+    """The link in a reset mail must never replace the second factor or open a session."""
+    new, newer = "another-horse-battery", "third-horse-battery"
+    for realm, name in ((INTERNAL_REALM, "reset-user"), ("uye", "uye-reset@example.com")):
+        address = name if "@" in name else f"{name}@example.com"
+        user = create_user(realm, name)
+        locked = lambda: config("DELETE", f"{realm}/attack-detection/brute-force/users/{user}")
+
+        expect("login-actions/reset-credentials" in account_login(realm).text, f"{realm}: login page offers the reset")
+        request_reset(realm, "nobody@example.com")
+        request_reset(realm, name)
+        request_reset(realm, name)
+        url = link(address, 1)
+        expect(not mails("nobody@example.com"), f"{realm}: no mail for an unknown user, one for two quick requests")
+
+        # No second factor yet: the new password works, but the normal login rules follow.
+        browser = mail_browser(realm)
+        change_password(browser.open(url), new)
+        expect(browser.code is None, f"{realm}: the reset opens no session")
+        browser = account_login(realm).password(name, PASSWORD)
+        expect(browser.code is None and "kc-form-login" in browser.forms, f"{realm}: the old password is refused")
+        locked()
+        browser.open(url)
+        expect("kc-passwd-update-form" not in browser.forms and browser.code is None, f"{realm}: the link works once")
+
+        # TOTP is optional in uye, so set it up on purpose there.
+        browser = account_login(realm, **({"kc_action": "CONFIGURE_TOTP"} if realm == "uye" else {})).password(name, new)
+        expect("kc-totp-settings-form" in browser.forms and browser.code is None, f"{realm}: TOTP setup after the reset")
+        app = finish_setup(browser)["totp"]
+
+        # With TOTP the link leads to the code, not to the new password.
+        reset_cooldown(realm, 0)
+        request_reset(realm, name)
+        browser = mail_browser(realm).open(link(address, 2))
+        expect("kc-otp-login-form" in browser.forms and "kc-passwd-update-form" not in browser.forms,
+               f"{realm}: the link asks for the TOTP code before a new password")
+        browser.submit("kc-otp-login-form", otp="000000")
+        expect("kc-passwd-update-form" not in browser.forms and browser.code is None, f"{realm}: a wrong code is refused")
+        locked()
+        browser.submit("kc-otp-login-form", otp=app.code())
+        change_password(browser, newer)
+        expect(browser.code is None, f"{realm}: the reset with TOTP opens no session")
+        browser = account_login(realm).password(name, newer)
+        expect("kc-otp-login-form" in browser.forms and browser.code is None, f"{realm}: the login still asks for TOTP")
+        expect(browser.submit("kc-otp-login-form", otp=app.code()).code, f"{realm}: new password and the same TOTP work")
+
+    browser = account_login("master")
+    expect("reset-credentials" not in browser.text, "master: login page offers no reset")
+    browser.open(browser.forms["kc-form-login"]["action"].replace("/authenticate", "/reset-credentials"))
+    expect(browser.status >= 400 and "kc-reset-password-form" not in browser.forms, "master: the reset page is refused")
+
+
+def verify_email():
+    name = "unverified@example.com"
+    create_user("uye", name, emailVerified=False)
+    browser = account_login("uye").password(name, PASSWORD)
+    expect(browser.code is None, "uye: an unverified address stops the login")
+    browser.open(link(name, 1))
+    if "kc-info-message" in browser.text and not browser.code:  # "Click here to proceed"
+        browser.open(re.search(r'href="([^"]+action-token[^"]+)"', browser.text).group(1).replace("&amp;", "&"))
+    expect(config("GET", f"uye/users/{config.user_id('uye', name)}")["emailVerified"], "uye: the link verifies the address")
+    expect(account_login("uye").password(name, PASSWORD).code, "uye: then the login completes")
+
+
 def uye_login():
     create_user("uye", "person@example.com")
     browser = Browser().authorize("uye", "account-console", f"{PUBLIC}/realms/uye/account/")
@@ -380,10 +501,11 @@ def uye_login():
 
 def human_admin():
     name = os.environ["UYE_ADMIN_USERNAME"]
-    for realm, role in (("master", '"admin"'), (INTERNAL_REALM, None)):
+    for realm in ("master", INTERNAL_REALM):
         user = config("GET", f"{realm}/users/{config.user_id(realm, name)}")
         expect({"UPDATE_PASSWORD", "CONFIGURE_TOTP"} <= set(user["requiredActions"]),
                f"{realm}: human admin must change the password and set up MFA")
+        expect(user["emailVerified"], f"{realm}: the address of the human admin counts as verified")
         roles = json.dumps(config("GET", f"{realm}/users/{user['id']}/groups"))
         expect("platform-admins" in roles or "grafana-admins" in roles, f"{realm}: human admin is in the admin group")
     # First login in the admin console, end to end.
@@ -392,6 +514,11 @@ def human_admin():
     done = finish_setup(browser)
     expect(browser.code and {"password", "totp", "codes"} <= set(done),
            f"master: first admin login required {', '.join(sorted(done))}")
+    # Mail is not needed for any of this, so a broken relay cannot lock the administrator out.
+    browser = grafana_login().password(name, os.environ["UYE_ADMIN_TEMP_PASSWORD"])
+    done = finish_setup(browser)
+    expect(browser.code and {"password", "totp", "codes"} <= set(done) and not mails(os.environ["UYE_ADMIN_EMAIL"]),
+           f"{INTERNAL_REALM}: first admin login completes without any mail")
 
 
 def seed_release():

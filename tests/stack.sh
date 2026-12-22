@@ -89,6 +89,8 @@ check mfa
 check password-grant
 check registration
 check uye-login
+check verify-email
+check reset
 
 step 'restart'
 compose restart keycloak >/dev/null 2>&1

@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SHARED = ("bruteForceProtected", "passwordPolicy", "browserFlow", "directGrantFlow",
+SHARED = ("bruteForceProtected", "passwordPolicy", "browserFlow", "directGrantFlow", "resetCredentialsFlow",
           "authenticationFlows", "authenticatorConfig", "requiredActions")
 
 
@@ -39,13 +39,16 @@ for name, realm in realms.items():
         where = f"{name}: {'.'.join(path)}"
         if re.search(r"secret$|password$|^privateKey$", path[-1], re.I) and not str(value).startswith("$(env:"):
             fail(f"{where} must come from the environment")
-        if isinstance(value, str) and re.search(r"[\w.+-]+@[\w-]+\.\w+", value):
+        if path == ("smtpServer", "from"):
+            if value != "no-reply@uye.rocks":
+                fail(f"{where}: the relay accepts only senders at uye.rocks")
+        elif isinstance(value, str) and re.search(r"[\w.+-]+@[\w-]+\.\w+", value):
             fail(f"{where} contains an email address")
         for variable, default in re.findall(r"\$\(env:([A-Z_]+)(:-[^)]*)?\)", str(value)):
             if not default and not re.search(rf"require_secret .*\b{variable}\b", entrypoint):
                 fail(f"{where} uses {variable}, which entrypoint.sh does not require")
     if realm["registrationAllowed"] is not False:
-        fail(f"{name}: registration must stay off in stage 1")
+        fail(f"{name}: registration must stay off until stage 4")
     for user in realm.get("users", []):
         if not user.get("serviceAccountClientId"):
             fail(f"{name}: only service accounts may be listed, not {user['username']}")
@@ -55,6 +58,17 @@ for name, realm in realms.items():
         for uri in client.get("redirectUris", []):
             if "*" in uri or not uri.startswith("https://"):
                 fail(f"{name}: {client['clientId']} has a loose redirect URI: {uri}")
+
+RESET = ("reset-credentials-mfa", "reset-mfa-challenge", "reset-mfa-email")
+reset = {name: [item for key in ("authenticationFlows", "authenticatorConfig") for item in realm[key]
+                if item["alias"] in RESET] for name, realm in realms.items()}
+if len(reset["uye"]) != len(RESET) or any(part != reset["uye"] for part in reset.values()):
+    fail("the reset flow differs between the realms")
+for name, realm in realms.items():
+    if realm.get("resetCredentialsFlow") != RESET[0]:
+        fail(f"{name}: the reset flow must keep the second factor")
+if "smtpServer" in realms["master"] or realms["master"]["resetPasswordAllowed"] or realms["master"]["verifyEmail"]:
+    fail("master must not depend on mail")
 
 for key in SHARED:
     if realms["master"][key] != realms["uye-internal"][key]:

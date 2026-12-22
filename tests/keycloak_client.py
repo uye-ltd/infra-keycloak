@@ -89,6 +89,20 @@ class Admin:
         return found[0]["id"] if found else None
 
 
+def mailpit(method, path):
+    connection = http.client.HTTPConnection("127.0.0.1", int(os.environ["MAILPIT_PORT"]), timeout=10)
+    connection.request(method, "/api/v1/" + path)
+    body = connection.getresponse().read()
+    connection.close()
+    return json.loads(body) if method == "GET" else None
+
+
+def mails(address):
+    """Messages to an address, newest first."""
+    found = mailpit("GET", "search?" + urlencode({"query": f"to:{address}", "limit": 50}))["messages"]
+    return [mailpit("GET", "message/" + message["ID"]) for message in found]
+
+
 class Forms(html.parser.HTMLParser):
     def __init__(self, text):
         super().__init__()
@@ -158,6 +172,10 @@ class Browser:
             raise AssertionError(f"form {form} not shown; got {self.shown()}")
         shown = self.forms[form]
         return self._go("POST", shown["action"], urlencode({**shown["fields"], **fields}))
+
+    def open(self, url):
+        """Follow a link from an email in this browser."""
+        return self._go("GET", url)
 
     def password(self, username, password):
         return self.submit("kc-form-login", username=username, password=password)

@@ -7,8 +7,8 @@ registrationEmailAsUsername: false
 loginWithEmailAllowed: true
 duplicateEmailsAllowed: false
 editUsernameAllowed: false
-verifyEmail: false          # stage 2, with smtpServer
-resetPasswordAllowed: false # stage 2; the reset flow must keep the second factor
+verifyEmail: true
+resetPasswordAllowed: true # resetCredentialsFlow below keeps the second factor
 rememberMe: true
 sslRequired: external
 
@@ -17,6 +17,19 @@ ssoSessionIdleTimeout: 2592000
 ssoSessionMaxLifespan: 2592000
 ssoSessionIdleTimeoutRememberMe: 2592000
 ssoSessionMaxLifespanRememberMe: 2592000
+
+# The outbound relay (uye-mail) on mail-net: no TLS and no login there, it accepts only senders at
+# uye.rocks and sends through Brevo.
+smtpServer:
+  host: uye-mail
+  port: "25"
+  from: no-reply@uye.rocks
+  fromDisplayName: UYE
+  auth: "false"
+  ssl: "false"
+  starttls: "false"
+# Links in verification and reset mails. Longer than the default 5 minutes: mail can be delayed.
+actionTokenGeneratedByUserLifespan: 1800
 
 attributes:
   adminEventsExpiration: "2592000"
@@ -59,6 +72,7 @@ adminEventsDetailsEnabled: true
 
 browserFlow: browser-mfa
 directGrantFlow: direct-grant-denied
+resetCredentialsFlow: reset-credentials-mfa
 
 # Password always needs a second factor; a passkey login does not. If the account has any second
 # factor, one of them must be presented. TOTP enrolment is offered only to an account with none,
@@ -149,6 +163,47 @@ authenticationFlows:
       - authenticator: deny-access-authenticator
         requirement: REQUIRED
         priority: 10
+  # The link in the email replaces the password only, never the second factor: an account that has
+  # one must present it before the new password. The built-in flow would reset TOTP by email too.
+  # force-login: the reset itself opens no session, so the normal login with its rules follows.
+  - alias: reset-credentials-mfa
+    description: Email link, a second factor the account already has, then the new password
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: reset-credentials-choose-user
+        requirement: REQUIRED
+        priority: 10
+      - authenticator: reset-credential-email
+        authenticatorConfig: reset-mfa-email
+        requirement: REQUIRED
+        priority: 20
+      - flowAlias: reset-mfa-challenge
+        authenticatorFlow: true
+        requirement: CONDITIONAL
+        priority: 30
+      - authenticator: reset-password
+        requirement: REQUIRED
+        priority: 40
+  - alias: reset-mfa-challenge
+    description: Ask for a second factor the account already has
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-user-configured
+        requirement: REQUIRED
+        priority: 10
+      - authenticator: auth-otp-form
+        requirement: ALTERNATIVE
+        priority: 20
+      - authenticator: webauthn-authenticator-passwordless
+        requirement: ALTERNATIVE
+        priority: 30
+      - authenticator: auth-recovery-authn-code-form
+        requirement: ALTERNATIVE
+        priority: 40
 
 authenticatorConfig:
   - alias: browser-mfa-no-passkey
@@ -159,6 +214,10 @@ authenticatorConfig:
     config:
       flow_to_check: browser-mfa-challenge
       check_result: not-executed
+  - alias: reset-mfa-email
+    config:
+      force-login: "true"
+      emailResendCooldownSeconds: "120"
 
 requiredActions:
   - alias: CONFIGURE_TOTP

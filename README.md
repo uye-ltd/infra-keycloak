@@ -25,7 +25,7 @@ make test     # everything CI runs, on a separate disposable stack
 make clean    # removes the stack and its database
 ```
 
-Keycloak listens on `http://localhost:8016` and Mailpit on `http://localhost:8025`. Passkeys work locally because `WEBAUTHN_RP_ID` is `localhost` there. No realm sends mail until stage 2.
+Keycloak listens on `http://localhost:8016` and Mailpit on `http://localhost:8025`. Passkeys work locally because `WEBAUTHN_RP_ID` is `localhost` there. All mail lands in Mailpit, which answers as `uye-mail:25` there.
 
 ## Release path
 
@@ -102,6 +102,7 @@ Every value marked secret, except the database and temporary passwords, must be 
 | `auth-net`, internal | Keycloak, the config job, Grafana, later uye-gate and backends | token, JWKS and Admin API at `http://keycloak:8080` |
 | `postgres-net` | Keycloak | database |
 | `keycloak-egress` | Keycloak | loopback port now; Google and Turnstile in stage 4 |
+| `mail-net`, internal | Keycloak, the relay | outgoing mail to `uye-mail:25` |
 
 Metrics are scraped at `keycloak:9000/metrics`.
 
@@ -116,6 +117,22 @@ Metrics are scraped at `keycloak:9000/metrics`.
 | Redirect URI | `https://grafana.uye.rocks/login/generic_oauth` |
 | Post-logout URI | `https://grafana.uye.rocks/login` |
 | Role claim | `roles` in the ID token, access token and userinfo: a list with `admin`, `editor` or `viewer`; absent when the user has none |
+
+## Mail
+
+`uye` and `uye-internal` send from `no-reply@uye.rocks` through the relay `uye-mail:25` on `mail-net` ([relay contract](https://github.com/uye-ltd/uye-mail/tree/main/relay)). Without the relay Keycloak runs normally, but verification and reset mails are lost: Keycloak does not retry, and the reset page does not say so. Look for `email_send_failed` in the events.
+
+| | `uye`, `uye-internal` | `master` |
+|---|---|---|
+| Email verification | on | off |
+| Password reset by email | on | off |
+| Mail server | relay | none |
+
+- **The reset never replaces the second factor.** An account with TOTP, a passkey or recovery codes must use one of them after opening the link, before it can set a new password. The reset opens no session; the normal login follows.
+- One reset mail per user in two minutes. Links live for 30 minutes and work once.
+- **`master` does not depend on mail:** whoever reads a mailbox must not reach the server administrator. Lost access goes through "Recovery".
+- `create-admin` marks the address as verified, so the first administrator needs no mail. A changed address must be verified again. If mail does not work, set "Email verified" in the console of `master`.
+- A user created by hand gets a verification mail at the first login, unless "Email verified" is set.
 
 ## First run
 
