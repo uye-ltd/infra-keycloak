@@ -68,7 +68,7 @@ cap_drop: [ALL]
 security_opt: [no-new-privileges:true]
 ```
 
-infra-edge must overwrite `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host`; Keycloak trusts them from any peer.
+infra-edge must overwrite `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host` and `X-Forwarded-Port`, and clear `X-Forwarded-Prefix`; Keycloak trusts all of them from any peer. It must not log query strings: they carry login codes and tokens.
 
 ### keycloak-config
 

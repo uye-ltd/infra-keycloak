@@ -4,7 +4,7 @@ Short handoff between stages. README holds the contract; this file records state
 
 ## Stage 1A: infra-keycloak
 
-Status: branch `feat/keycloak`, pull request open, nothing released or deployed.
+Status: merged, released and installed on `uye-home` at `2d8fef8`.
 
 ### For infra-postgres
 
@@ -23,11 +23,11 @@ Status: branch `feat/keycloak`, pull request open, nothing released or deployed.
 
 ### For infra-edge
 
-- Overwrite `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host`. Keycloak trusts them from any peer.
+- Overwrite the forwarding headers listed in README, "keycloak". Keycloak trusts them from any peer.
 
 ### For infra-observability
 
-- Grafana values: README, "Grafana". Example mapping: `contains(roles[*], 'admin') && 'Admin' || contains(roles[*], 'editor') && 'Editor' || contains(roles[*], 'viewer') && 'Viewer'` with `role_attribute_strict = true`. This expression has not been tested with Grafana yet.
+- Grafana values: README, "Grafana". Example mapping: `contains(roles[*], 'admin') && 'Admin' || contains(roles[*], 'editor') && 'Editor' || contains(roles[*], 'viewer') && 'Viewer'` with `role_attribute_strict = true`. Tested with Grafana 13.2.4 in stage 1C.
 - `create-admin` puts the owner in `/grafana-admins`. Other users get a client role of `grafana` by hand in the console.
 - Login events are in the container log (category `org.keycloak.events`) and counted in the metrics on port 9000.
 
@@ -48,7 +48,7 @@ Status: branch `feat/keycloak`, pull request open, nothing released or deployed.
 
 ## Stage 1B: infra-postgres and infra-ansible
 
-Status: pull requests [infra-postgres#9](https://github.com/uye-ltd/infra-postgres/pull/9) and [infra-ansible#10](https://github.com/uye-ltd/infra-ansible/pull/10) open; no playbook has run. Stage 1A is merged and both images are published.
+Status: done. [infra-postgres#9](https://github.com/uye-ltd/infra-postgres/pull/9), [infra-ansible#10](https://github.com/uye-ltd/infra-ansible/pull/10) and [infra-ansible#11](https://github.com/uye-ltd/infra-ansible/pull/11) are merged. The group `infra-keycloak` is `ok`, the three realms answer on `127.0.0.1:8016` and the temporary account is gone.
 
 ### What was added
 
@@ -56,27 +56,11 @@ Status: pull requests [infra-postgres#9](https://github.com/uye-ltd/infra-postgr
 - Group `infra-keycloak`, networks `auth-net` and `keycloak-egress`, the manifest, secrets, `playbooks/keycloak.yml` and the hook `uye-keycloak-sync`. Details are in the infra-ansible README, "Keycloak".
 - `tasks/postgres.yml` provisions tenants before the PgBouncer check. Without this, any new tenant failed `postgres.yml` while the pooled runtime was on.
 
-### Order
+### Install order, for a new host
 
-1. Merge infra-ansible#10 (no effect on the server) and infra-postgres#9 (new images: the executor restarts Postgres). Wait until `/run/uye-deploy/status.json` shows `ok` for `infra-postgres` with the new SHA.
-2. Update the local `main` of infra-ansible and infra-postgres; infra-mongodb and infra-rabbitmq must be on an up-to-date `main` too, because playbooks copy files from them.
-3. `postgres.yml`, `edge-prepare.yml`, `wireguard.yml`, then `keycloak.yml` in a terminal; it prompts for the first administrator. Before each, run it with `--check --diff`. On a first `--check`, `keycloak.yml` skips its own release step.
-4. **Follow-up:** set `uye_deploy_keycloak_enabled: true` in infra-ansible `host_vars` right after the first install. Until then any other `uye_deploy` playbook drops the group from `targets.json`.
-5. infra-edge and infra-observability.
-
-### For infra-edge
-
-- Upstream `127.0.0.1:8016`. The certificate must include `auth.uye.rocks` before the site is merged. Overwrite the forwarded headers as described in stage 1A.
-
-### For infra-observability and Grafana
-
-- The secret is `/etc/uye-deploy/secrets/grafana-oauth-client-secret`. Map it in `uye_deploy_group_observability` `secrets` as `GRAFANA_OAUTH_CLIENT_SECRET` or similar, and pass it as a Compose secret like the other two.
-- In infra-ansible `files/compose/grafana.yml`, add the external network `auth-net`, keep `observability-net`, and require `uye_deploy_keycloak_enabled`, because the secret and the network exist only then.
-- The executor recreates a service only when its image changes. Install the new manifest first (`observability.yml`), then merge the infra-observability image change.
-
-### For infra-telemetry
-
-- Keycloak's metrics are not scraped yet. `discovery.docker` in `docker/alloy-node/config.alloy` keeps only the alphabetically first network of a container, here `auth-net`. It needs `match_first_network = false`; the existing `telemetry-net` rule then selects the right target. Login events reach Loki without this.
+1. Tenant in infra-postgres, `postgres.yml`, `edge-prepare.yml`, `wireguard.yml`, then `keycloak.yml` in a terminal; it prompts for the first administrator. Run each with `--check --diff` first. On a first `--check`, `keycloak.yml` skips its own release step.
+2. Playbooks copy files from the local checkouts of infra-postgres, infra-mongodb and infra-rabbitmq, so keep those on an up-to-date `main`.
+3. `uye_deploy_keycloak_enabled: true` in infra-ansible `host_vars` right after the install (done for `uye-home`). Without it any other `uye_deploy` playbook drops the group from `targets.json`.
 
 ### Decisions beyond the plan
 
@@ -84,3 +68,31 @@ Status: pull requests [infra-postgres#9](https://github.com/uye-ltd/infra-postgr
 - The hook passes values with `docker run --env NAME`, not `--env-file`; the file is validated first.
 - The hook deletes its success record before each run, so a failed change followed by a revert runs again.
 - After restoring the database, use `-e keycloak_force_bootstrap=true`; the hook cannot notice a restore.
+
+## Stage 1C: infra-edge, Grafana login, metrics
+
+Status: pull requests open, nothing merged or run: [infra-edge#10](https://github.com/uye-ltd/infra-edge/pull/10), [infra-ansible#12](https://github.com/uye-ltd/infra-ansible/pull/12), [infra-observability#8](https://github.com/uye-ltd/infra-observability/pull/8), [infra-telemetry#8](https://github.com/uye-ltd/infra-telemetry/pull/8).
+
+### Order
+
+1. Merge the infra-keycloak pull request with this entry first or much later. Every merge here releases new images and restarts Keycloak.
+2. Merge infra-edge#10 and wait for `ok`. `https://auth.uye.rocks` must work before Grafana sends anyone there. The edge container is recreated: all sites pause for a few seconds.
+3. Merge infra-ansible#12, update the checkout and run `observability.yml` (`--check --diff` first). It installs the new Grafana manifest and secret mapping; the running Grafana is not touched.
+4. Merge infra-observability#8. The new image makes the executor recreate Grafana with that manifest. In the opposite order Grafana would show the Keycloak button without the secret and the network, and would stay so until the next image. The other three services of that repository are recreated too.
+5. infra-telemetry#8 at any time.
+
+Then check: login with the first administrator, the local `admin` login, 403 for `auth.uye.rocks` from outside LAN and VPN, `up{job="keycloak"} == 1` in Prometheus.
+
+### Decisions beyond the plan
+
+- **No linking by email.** `oauth_allow_insecure_email_lookup` stays off; Grafana links accounts by Keycloak user ID. With the lookup on, whoever controls an address in Keycloak would take over the Grafana account with that address, including the local admin. A Keycloak user with the username `admin` or the email of an existing Grafana user is therefore refused. Do not name the first administrator `admin`.
+- **Refresh tokens are on.** Disabling a user or ending the session in Keycloak ends the Grafana session within about 5 minutes. In return, a refresh that fails while Keycloak restarts logs the user out; the Keycloak session survives, so one click brings them back. A removed role applies at the next login; end the Keycloak session too.
+- Grafana checks the ID token signature against the JWKS on `auth-net`.
+- Keycloak also trusts `X-Forwarded-Prefix`, which the contract did not mention. The edge clears it.
+- The edge never logs query strings of `auth.uye.rocks` and of Grafana's login callback. Upstream errors of both appear only in the access log. **A new login callback, such as uye-gate's `/auth/callback` in stage 3, needs a line in both maps of `nginx/conf.d/logging.conf` and `error_log ... crit`.**
+- `cookie_samesite = strict` in Grafana works, because both hosts are the same site.
+
+### For later stages
+
+- `infra-observability/tests/login.sh` pins the Keycloak images and a commit of this repository, whose Compose file and `tests/keycloak_client.py` and `tests/checks.py` it uses. Update the pins after changing the realm.
+- Stage 4 opens only parts of `auth.uye.rocks`; today `private-sites-access.conf` covers the whole site.
