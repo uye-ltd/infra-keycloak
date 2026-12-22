@@ -28,6 +28,7 @@ step "previous release: $old_keycloak"
 export KEYCLOAK_IMAGE="$old_keycloak" KEYCLOAK_CONFIG_IMAGE="$old_config"
 compose up -d --wait >/dev/null 2>&1
 job bootstrap > "$tmp/job.log" 2>&1
+job create-admin > "$tmp/job.log" 2>&1
 check seed-release "$tmp/seed.json"
 
 step 'upgrade to the working tree'
@@ -40,6 +41,8 @@ check config-works
 check settings
 check temporary-gone
 check check-release "$tmp/seed.json"
+# An administrator created by the previous release must not need mail to log in.
+check human-admin
 
 echo
 echo 'upgrade checks passed'

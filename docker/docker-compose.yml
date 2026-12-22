@@ -68,11 +68,16 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: 512m
 
-  # Catches outgoing mail once stage 2 adds smtpServer (host mailpit, port 1025).
+  # Catches all outgoing mail. It answers as uye-mail:25, so the realms need no local settings.
   mailpit:
     image: docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
     ports:
       - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+    environment:
+      MP_SMTP_BIND_ADDR: 0.0.0.0:25
+    networks:
+      default:
+        aliases: [uye-mail]
 
 volumes:
   postgres-data:

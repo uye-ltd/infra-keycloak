@@ -3,7 +3,12 @@ realm: master
 enabled: true
 displayName: UYE Admin
 registrationAllowed: false
+# No mail for this realm: whoever reads a mailbox must not reach the server administrator's account.
+# Lost access goes through README, Recovery. resetCredentialsFlow below still keeps the second
+# factor, in case someone turns the reset on by hand. verifyEmail stays off, because nobody could
+# receive the link.
 resetPasswordAllowed: false
+verifyEmail: false
 rememberMe: false
 sslRequired: external
 
@@ -48,6 +53,7 @@ adminEventsDetailsEnabled: true
 
 browserFlow: browser-mfa
 directGrantFlow: direct-grant-denied
+resetCredentialsFlow: reset-credentials-mfa
 
 # Password always needs a second factor; a passkey login does not. If the account has any second
 # factor, one of them must be presented. TOTP enrolment is offered only to an account with none,
@@ -138,6 +144,47 @@ authenticationFlows:
       - authenticator: deny-access-authenticator
         requirement: REQUIRED
         priority: 10
+  # The link in the email replaces the password only, never the second factor: an account that has
+  # one must present it before the new password. The built-in flow would reset TOTP by email too.
+  # force-login: the reset itself opens no session, so the normal login with its rules follows.
+  - alias: reset-credentials-mfa
+    description: Email link, a second factor the account already has, then the new password
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: reset-credentials-choose-user
+        requirement: REQUIRED
+        priority: 10
+      - authenticator: reset-credential-email
+        authenticatorConfig: reset-mfa-email
+        requirement: REQUIRED
+        priority: 20
+      - flowAlias: reset-mfa-challenge
+        authenticatorFlow: true
+        requirement: CONDITIONAL
+        priority: 30
+      - authenticator: reset-password
+        requirement: REQUIRED
+        priority: 40
+  - alias: reset-mfa-challenge
+    description: Ask for a second factor the account already has
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-user-configured
+        requirement: REQUIRED
+        priority: 10
+      - authenticator: auth-otp-form
+        requirement: ALTERNATIVE
+        priority: 20
+      - authenticator: webauthn-authenticator-passwordless
+        requirement: ALTERNATIVE
+        priority: 30
+      - authenticator: auth-recovery-authn-code-form
+        requirement: ALTERNATIVE
+        priority: 40
 
 authenticatorConfig:
   - alias: browser-mfa-no-passkey
@@ -148,6 +195,10 @@ authenticatorConfig:
     config:
       flow_to_check: browser-mfa-challenge
       check_result: not-executed
+  - alias: reset-mfa-email
+    config:
+      force-login: "true"
+      emailResendCooldownSeconds: "120"
 
 requiredActions:
   - alias: CONFIGURE_TOTP

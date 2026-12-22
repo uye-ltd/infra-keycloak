@@ -13,6 +13,8 @@ CI signs and promotes only from protected `main`; a merge is a production releas
 - Keep every `import.managed.*` setting at `no-delete`. Removing something from YAML must never remove a user's role, client or passkey.
 - `master` and `uye-internal` share one MFA block; edit both. `tests/lint_realms.py` compares them.
 - The MFA flow must refuse a password alone, also for an account that has only a passkey. Do not replace `browser-mfa` with a flow that offers TOTP setup to such an account.
+- A password reset must ask for an existing second factor and open no session. `reset-credentials-mfa` is the same in all three realms; the built-in reset flow also resets TOTP.
+- `master` gets no mail server, no reset and no email verification.
 - Any new client: exact `https` redirect URIs, PKCE S256, `fullScopeAllowed: false` with explicit scope mappings, no password grant.
 - Do not change `webAuthnPolicyPasswordlessRpId`; every passkey depends on it.
 - `bootstrap` must stay repeatable. The temporary account is deleted last. Secrets never reach argv or output.
@@ -27,6 +29,6 @@ tests/stack.sh       # bootstrap, interruption, idempotence, drift, logins; abou
 tests/upgrade.sh     # previous release to working tree; skips when there is no release
 ```
 
-Tests use their own Compose project, ports 18016 and 18025 (`TEST_KEYCLOAK_PORT`, `TEST_MAILPIT_PORT`), random secrets and a throwaway volume. `tests/keycloak_client.py` acts as the browser, the TOTP app and the passkey, with the Python standard library and `openssl`. A new login rule needs a check in `tests/checks.py` that fails without it.
+Tests use their own Compose project, ports 18016 and 18025, so run one at a time (`TEST_KEYCLOAK_PORT`, `TEST_MAILPIT_PORT`), random secrets and a throwaway volume. `tests/keycloak_client.py` acts as the browser, the TOTP app and the passkey, with the Python standard library and `openssl`. A new login rule needs a check in `tests/checks.py` that fails without it.
 
 Use Conventional Commits without attribution to tools. Never push to `main`.
