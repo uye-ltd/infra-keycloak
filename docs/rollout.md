@@ -287,7 +287,7 @@ Then check: `infra-keycloak` is `ok`, not `user sync failed`; `/admin/` still sh
 ### Way back
 
 - The look alone, at once and without a release: README, "Themes", "Back to the standard pages".
-- The release: revert it. The older job does not know the theme settings and leaves them; the older image does not have the themes, so Keycloak logs a warning and shows its standard pages. Names stay out of the profile of `uye`, and nobody is asked for one.
+- The release: revert it. The older job does not know the theme settings and leaves them; the older image does not have the themes, so Keycloak logs `Failed to find LOGIN theme` and shows its standard pages; tested. Names stay out of the profile of `uye`, and nobody is asked for one.
 
 ### Decisions beyond the plan
 

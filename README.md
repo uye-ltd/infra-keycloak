@@ -158,8 +158,8 @@ Nobody gets `access` by default. `invite` grants it, and so does the console: Us
 | Page | Where it appears |
 |---|---|
 | Login: password, passkey button and autofill | Every login. In `uye` by email, in `uye-internal` by username or email |
-| Code from the app, passkey, another method | After the password: always in `uye-internal`, in `uye` when the user set up an app. After a reset link when the account has a second factor |
-| Recovery code | The same places in `uye-internal`; in `uye` only after a reset link |
+| Code from the app | After the password: always in `uye-internal`, in `uye` when the user set up an app. After a reset link when the account has a second factor |
+| Passkey as second step, recovery code, another method | The same places in `uye-internal`; in `uye` only after a reset link |
 | Reset request, new password | "Forgot password?" and its link, the invitation, "Update" in the account pages, the first login of the administrator |
 | Connect an app, recovery codes | First login in `uye-internal`; the account pages |
 | Add a passkey, passkey failed, remove a method | The account pages |
