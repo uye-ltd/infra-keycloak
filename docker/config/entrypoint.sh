@@ -17,7 +17,8 @@ usage: keycloak-config <command>
                 temporary account; safe to repeat, equals `apply` once finished
   create-admin  create the human admin in master and uye-internal; existing users are untouched
   invite        create a user in uye if needed, grant access to Lexikon and let Keycloak mail a
-                link that verifies the address and sets the password; safe to repeat
+                link that verifies the address and sets the password; safe to repeat. An account
+                whose address was never verified is replaced
 USAGE
 }
 
@@ -38,6 +39,40 @@ require_secret() {
   for name in "$@"; do
     [[ "${!name}" =~ ^[0-9a-f]{64}$ ]] || die "$name must be 64 lowercase hex characters"
   done
+}
+
+# optional_pair <variable> <variable>: true if both are set, false if none is, otherwise an error.
+optional_pair() {
+  local name
+  if [ -z "${!1:-}${!2:-}" ]; then
+    unset "$@" # an empty value would hide the default in the realm file
+    return 1
+  fi
+  require "$@"
+  for name in "$@"; do
+    # The values go into YAML; the keys of Cloudflare and Google have nothing else in them.
+    [[ "${!name}" =~ ^[A-Za-z0-9._-]+$ ]] || die "$name has unexpected characters"
+  done
+}
+
+# What stays off in uye until its keys exist. Runs before the first change, so a server with open
+# registration that loses the keys keeps its last configuration, which is the protected one.
+optional_features() {
+  unset RESET_FIRST_STEP GOOGLE_ENABLED
+  if optional_pair TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY; then
+    export RESET_FIRST_STEP=uye-reset-turnstile
+    log 'Turnstile: on'
+  elif grep -qx 'registrationAllowed: false' "$REALMS/uye.yaml"; then
+    log 'Turnstile: off, no keys'
+  else
+    die 'registration is on, so TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY are required; nothing was changed'
+  fi
+  if optional_pair GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET; then
+    export GOOGLE_ENABLED=true
+    log 'Google: on'
+  else
+    log 'Google: off, no keys'
+  fi
 }
 
 wait_ready() {
@@ -101,6 +136,7 @@ apply() {
 
 cmd_apply() {
   require_secret UYE_CONFIG_CLIENT_SECRET GRAFANA_CLIENT_SECRET LEXIKON_CLIENT_SECRET
+  optional_features
   wait_ready
   config_client_works || die "$CONFIG_CLIENT cannot use the Admin API; run bootstrap"
   apply
@@ -111,6 +147,7 @@ cmd_bootstrap() {
   require KC_BOOTSTRAP_ADMIN_CLIENT_ID
   require_secret KC_BOOTSTRAP_ADMIN_CLIENT_SECRET UYE_CONFIG_CLIENT_SECRET GRAFANA_CLIENT_SECRET LEXIKON_CLIENT_SECRET
   [ "$KC_BOOTSTRAP_ADMIN_CLIENT_ID" != "$CONFIG_CLIENT" ] || die 'the temporary client needs its own ID'
+  optional_features
   wait_ready
 
   if ! config_client_works; then
@@ -163,7 +200,7 @@ cmd_create_admin() {
 find_by_email() { api GET "uye/users?exact=true&email=$(jq -rn 'env.UYE_INVITE_EMAIL|@uri')" | jq -c '.[0] // empty'; }
 
 cmd_invite() {
-  local user id client role logins actions
+  local user id client role logins links
   require UYE_INVITE_EMAIL
   require_secret UYE_CONFIG_CLIENT_SECRET
   export UYE_INVITE_EMAIL="${UYE_INVITE_EMAIL,,}" # Keycloak stores addresses in lower case
@@ -172,6 +209,15 @@ cmd_invite() {
   config_client_works || die "$CONFIG_CLIENT cannot use the Admin API; run bootstrap"
 
   user="$(find_by_email)"
+  # Somebody disabled this account on purpose.
+  [ "$(jq .enabled <<< "$user")" != false ] || die 'uye: the user is disabled, left unchanged'
+  # Nobody could log in to an account before its address was verified, and anybody could have
+  # registered it. So nothing it has is trusted: not a password, a second factor or a linked identity.
+  if [ "$(jq .emailVerified <<< "$user")" = false ]; then
+    api DELETE "uye/users/$(jq -er .id <<< "$user")"
+    log 'uye: removed the account with this address, which was never verified'
+    user=''
+  fi
   if [ -n "$user" ]; then
     log 'uye: user already exists'
   else
@@ -181,8 +227,6 @@ cmd_invite() {
     log 'uye: user created'
     user="$(find_by_email)"
   fi
-  # Somebody disabled this account on purpose.
-  [ "$(jq .enabled <<< "$user")" = true ] || die 'uye: the user is disabled, left unchanged'
   id="$(jq -er .id <<< "$user")"
 
   client="$(api GET 'uye/clients?clientId=lexikon' | jq -er '.[0].id')" || die 'uye: no client lexikon; run bootstrap'
@@ -190,18 +234,15 @@ cmd_invite() {
   api POST "uye/users/$id/role-mappings/clients/$client" "$role"
   log 'uye: access to lexikon granted'
 
-  # Only opening the link verifies the address, and whoever can log in already keeps the password.
+  # Whoever can log in already keeps everything. For the others opening the link verifies the address.
   logins="$(api GET "uye/users/$id/credentials" | jq '[.[] | select(.type == "password" or (.type | startswith("webauthn")))] | length')"
-  if [ "$logins" -eq 0 ]; then
-    actions='["VERIFY_EMAIL", "UPDATE_PASSWORD"]'
-  elif [ "$(jq .emailVerified <<< "$user")" != true ]; then
-    actions='["VERIFY_EMAIL"]'
-  else
+  links="$(api GET "uye/users/$id/federated-identity" | jq length)"
+  if [ "$((logins + links))" -ne 0 ]; then
     log 'uye: the user can log in already, no mail sent'
     return
   fi
   # With the client the last page links to its site.
-  api PUT "uye/users/$id/execute-actions-email?client_id=lexikon&lifespan=$INVITATION_SECONDS" "$actions" \
+  api PUT "uye/users/$id/execute-actions-email?client_id=lexikon&lifespan=$INVITATION_SECONDS" '["VERIFY_EMAIL", "UPDATE_PASSWORD"]' \
     || die 'uye: Keycloak could not send the mail; repeat this command'
   log "uye: invitation sent, the link works for $((INVITATION_SECONDS / 86400)) days"
 }
