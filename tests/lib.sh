@@ -34,6 +34,11 @@ with_realm() {
   mv "$tmp/uye.off.yaml" "$tmp/uye.yaml"
   return "$status"
 }
+# With the end of the build log on failure; --quiet would hide why Maven or pnpm stopped.
+build() {
+  compose --profile job --progress plain build > "$tmp/build.log" 2>&1 \
+    || { tail -n 60 "$tmp/build.log"; fail 'the images do not build'; }
+}
 step() { printf '\n== %s\n' "$*"; }
 fail() { printf 'FAILED: %s\n' "$*" >&2; exit 1; }
 

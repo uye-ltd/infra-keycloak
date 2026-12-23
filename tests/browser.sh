@@ -9,7 +9,7 @@ export KC_HOSTNAME="http://localhost:$KEYCLOAK_PORT" WEBAUTHN_RP_ID=localhost
 unset LOGIN_THEME
 
 step 'build and start'
-compose --profile job build --quiet
+build
 compose up -d --wait >/dev/null 2>&1
 job bootstrap > "$tmp/job.log" 2>&1
 export TEST_INVITED_EMAIL=guest@example.com

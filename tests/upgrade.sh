@@ -36,7 +36,7 @@ check seed-release "$tmp/seed.json"
 step 'upgrade to the working tree'
 unset KEYCLOAK_IMAGE KEYCLOAK_CONFIG_IMAGE
 switches_off "$root/docker/config/realms/uye.yaml"
-compose --profile job build --quiet
+build
 compose up -d --wait >/dev/null 2>&1
 check check-release "$tmp/seed.json"
 job bootstrap > "$tmp/job.log" 2>&1

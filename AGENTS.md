@@ -50,9 +50,9 @@ CI signs and promotes only from protected `main`; a merge is a production releas
 ```bash
 make lint            # Compose, shellcheck, realm rules, promotion rules; needs Docker
 make theme-check     # format, types and lint of theme/
-tests/stack.sh       # bootstrap, interruption, idempotence, drift, logins; about 6 minutes
+tests/stack.sh       # bootstrap, interruption, idempotence, drift, logins; about 7 minutes
 tests/upgrade.sh     # previous release to working tree; skips when there is no release
-tests/browser.sh     # every login flow in every theme, in Chromium; about 7 minutes
+tests/browser.sh     # every login flow in every theme, in Chromium; about 6 minutes
 ```
 
 Tests use their own Compose project, ports 18016 and 18025, so run one at a time (`TEST_KEYCLOAK_PORT`, `TEST_MAILPIT_PORT`), random secrets and a throwaway volume. `tests/keycloak_client.py` acts as the browser, the TOTP app and the passkey, with the Python standard library and `openssl`. A new login rule needs a check in `tests/checks.py` that fails without it.

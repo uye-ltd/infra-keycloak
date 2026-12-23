@@ -18,7 +18,7 @@ interrupt() {
 }
 
 step 'build and start'
-compose --profile job build --quiet
+build
 compose up -d --wait >/dev/null 2>&1
 
 step 'runtime contract'
