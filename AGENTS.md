@@ -36,7 +36,7 @@ CI signs and promotes only from protected `main`; a merge is a production releas
 | `src/login/shells/` | How a theme looks: one component and one stylesheet each |
 | `src/login/i18n.ts` | All texts, also the ones that Keycloak's server puts on the pages |
 | `src/login/site.ts` | Values of the site, such as the address of the privacy policy |
-| `static/uye/account`, `static/uye/email` | Account and mail theme as plain files. Keycloakify 11.16 cannot build the account pages from here |
+| `static/uye/account`, `static/*/email` | Account and mail themes as plain files; the mails of `lexikon` take what they do not change from `uye`. Keycloakify 11.16 cannot build the account pages from here |
 | `tests/` | Playwright; see "Checks" |
 
 - Server texts may contain HTML. Show them with `Html` from `ui/controls.tsx`, which sanitises; nothing else may set HTML.

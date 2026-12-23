@@ -107,6 +107,7 @@ check uyepress-client
 check levels
 check second-factor
 check verify-email
+check mail-themes
 check reset
 
 step 'invitation'

@@ -41,6 +41,23 @@ const WORDS = {
   },
 } satisfies Record<Theme, Record<string, string>>;
 
+const UYE_MAILS = {
+  confirm: ['Confirm the address of your UYE account', 'confirm_address'],
+  reset: ['Set a new password for UYE', 'new_password'],
+  google: ['Connect Google to your UYE account', 'connect'],
+} as const;
+
+/** Subject and button of each mail. Only Lexikon has mails of its own. */
+const MAILS = {
+  uye: UYE_MAILS,
+  lexikon: {
+    confirm: ['Confirm your address for Lexikon', 'Confirm address'],
+    reset: ['Set a new password for Lexikon', 'Set new password'],
+    google: ['Connect Google to Lexikon', 'Connect'],
+  },
+  uyepress: UYE_MAILS,
+} as const;
+
 /** A device with a passkey: always present, always verifies its user. */
 async function device(context: BrowserContext, page: Page): Promise<[CDPSession, string]> {
   const session = await context.newCDPSession(page);
@@ -60,6 +77,7 @@ async function device(context: BrowserContext, page: Page): Promise<[CDPSession,
 
 for (const theme of THEMES) {
   const words = WORDS[theme];
+  const mails = MAILS[theme];
 
   test.describe(theme, () => {
     test('password and wrong password', async ({ context }) => {
@@ -144,9 +162,9 @@ for (const theme of THEMES) {
       await expect(page.getByText(email)).toBeVisible();
 
       const message = await mail(email);
-      expect(message.Subject).toBe('Confirm the address of your UYE account');
+      expect(message.Subject).toBe(mails.confirm[0]);
       expect(message.HTML).toContain('30 minutes');
-      if (theme === 'uye') await readMail(context, message.HTML, 'confirm_address');
+      if (theme !== 'uyepress') await readMail(context, theme, message.HTML, mails.confirm[1]);
       await page.goto(message.link);
       await visitor.see('New password', 'new-account-password');
       await visitor.fill('New password', PASSWORD);
@@ -183,7 +201,8 @@ for (const theme of THEMES) {
 
       // A mail is often opened on another device.
       const message = await mail(email);
-      expect(message.Subject).toBe('Set a new password for UYE');
+      expect(message.Subject).toBe(mails.reset[0]);
+      expect(message.HTML).toContain(mails.reset[1]);
       const phone = await browser.newContext({ reducedMotion: 'reduce' });
       const other = await Visitor.arrive(phone, theme);
       await other.page.goto(message.link);
@@ -450,9 +469,9 @@ for (const theme of THEMES) {
       await expect(page.getByText(email)).toBeVisible();
 
       const message = await mail(email);
-      expect(message.Subject).toBe('Connect Google to your UYE account');
+      expect(message.Subject).toBe(mails.google[0]);
       expect(message.HTML).toContain('30 minutes');
-      if (theme === 'uye') await readMail(context, message.HTML, 'connect');
+      await readMail(context, theme, message.HTML, mails.google[1]);
       const phone = await browser.newContext({ reducedMotion: 'reduce' });
       const other = await Visitor.arrive(phone, theme);
       await other.page.goto(message.link);
@@ -491,10 +510,14 @@ async function turnstile(page: Page, action: string) {
 }
 
 /** The mail has to look right and be readable without the styles of a page around it. */
-async function readMail(context: BrowserContext, html: string, button: string) {
+async function readMail(context: BrowserContext, theme: Theme, html: string, button: string) {
   const visitor = await Visitor.arrive(context, 'uye');
   await visitor.page.setContent(html);
   await expect(visitor.page.getByRole('link', { name: button })).toBeVisible();
-  await visitor.look(`uye-mail-${button}`, ['light'], ['color-contrast', 'image-alt', 'link-name']);
+  await visitor.look(
+    `${theme}-mail-${button}`,
+    ['light'],
+    ['color-contrast', 'image-alt', 'link-name'],
+  );
   await visitor.page.close();
 }

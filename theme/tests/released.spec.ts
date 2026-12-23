@@ -94,7 +94,7 @@ test('master keeps the standard page, which works without JavaScript', async ({ 
 test('an invitation asks for a password only and ends at Lexikon', async ({ context }) => {
   const visitor = await Visitor.arrive(context, 'lexikon');
   const message = await mail(INVITED);
-  expect(message.Subject).toBe('Set up your UYE account');
+  expect(message.Subject).toBe('Set up your account for Lexikon');
   await visitor.page.goto(message.link);
   await visitor.see('One more step', 'invitation');
   await visitor.follow('Continue');

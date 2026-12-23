@@ -515,6 +515,32 @@ def reset():
     expect(browser.status >= 400 and "kc-reset-password-form" not in browser.forms, "master: the reset page is refused")
 
 
+def mail_of(name, site):
+    """Whose words and looks the newest mail to an address has, in all its parts."""
+    link(name, 1)
+    mail = mails(name)[0]
+    lexikon, uye = "#5b3df5" in mail["HTML"], "&gt;UYE." in mail["HTML"]
+    return (site in mail["Subject"] and site in mail["Text"] and "<title>" + site + "</title>" in mail["HTML"]
+            and (lexikon, uye) == (site == "Lexikon", site == "UYE") and "${" not in mail["HTML"] + mail["Text"])
+
+
+def mail_themes():
+    """The site that the user logs in to decides how the mail looks."""
+    reset_link = lambda page: page.forms["kc-form-login"]["action"].replace("/authenticate", "/reset-credentials")
+    for client, site in (("lexikon", "Lexikon"), ("uyepress", "UYE")):
+        name = f"mail-{client}@example.com"
+        create_user("uye", name)
+        browser = site_login(client)
+        browser.open(reset_link(browser)).submit("kc-reset-password-form", username=name)
+        expect(mail_of(name, site), f"uye: a reset from {client} sends a mail of {site}")
+    create_user("uye", "mail-account@example.com")
+    request_reset("uye", "mail-account@example.com")
+    expect(mail_of("mail-account@example.com", "UYE"), "uye: a reset from the account pages sends a mail of UYE")
+    create_user("uye", "mail-confirm@example.com", emailVerified=False)
+    site_login("lexikon").password("mail-confirm@example.com", PASSWORD)
+    expect(mail_of("mail-confirm@example.com", "Lexikon"), "uye: a login to lexikon confirms the address with a mail of Lexikon")
+
+
 def verify_email():
     name = "unverified@example.com"
     create_user("uye", name, emailVerified=False)
@@ -586,6 +612,7 @@ def invited():
         expect(not config("GET", f"uye/users/{user['id']}/credentials"), "invite: no password is set")
         token = claims(re.search(r"key=([^&\s]+)", link(new, 1)).group(1))
         expect(token["exp"] - token["iat"] == 3 * 86400, "invite: the link works for 3 days")
+        expect(mail_of(new, "Lexikon"), "invite: the invitation is a mail of Lexikon")
     elif step == "again":
         url = link(new, 2)
         older = re.search(r"https://\S+/action-token\?\S+", mails(new)[1]["Text"]).group(0)
@@ -1138,6 +1165,9 @@ def google_closed():
     expect(browser.code and [(i["identityProvider"], i["userId"]) for i in identities(name)] == [("google", f"google-{name}")],
            "google: after the link in the mail the first browser links the account and logs in")
     expect(google_login(name).code, "google: then Google logs in")
+    create_user("uye", "mail-google@example.com")
+    google_login("mail-google@example.com", site_login("lexikon"))
+    expect(mail_of("mail-google@example.com", "Lexikon"), "google: from lexikon the link comes with a mail of Lexikon")
     expect(google_login(name, email="moved@example.com", email_verified=False).code and settled(name),
            "google: another address at Google changes neither the link nor the address of the account")
     expect(account_login("uye").password(name, PASSWORD).code, "google: the password still works")
