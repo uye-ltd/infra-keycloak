@@ -1,5 +1,5 @@
-/* Every login flow in every theme. uye has registration, mails and a password; uye-internal adds the
-   second factor. Both get one client per theme (prepare.ts), so the themes can run side by side. */
+/* Every login flow in every theme. uye has registration, mails, Google and a password; uye-internal
+   adds the second factor. Both get one client per theme (prepare.ts), so the themes can run side by side. */
 import { type BrowserContext, type CDPSession, expect, type Page, test } from '@playwright/test';
 import {
   address,
@@ -9,29 +9,34 @@ import {
   KEYCLOAK,
   mail,
   PASSWORD,
+  SITE_KEY,
   type Theme,
   THEMES,
 } from './keycloak.ts';
 import { authorize, Visitor } from './visitor.ts';
 
 const NEW_PASSWORD = 'another-horse-battery';
+const ROBOT = 'The check for robots did not succeed. Please try again.';
 const WORDS = {
   uye: {
     title: 'Sign in',
     button: 'Sign in',
     passkey: 'Sign in with a passkey',
+    google: 'Sign in with Google',
     back: 'Back to sign-in',
   },
   lexikon: {
     title: 'Log in',
     button: 'Log in',
     passkey: 'Log in with a passkey',
+    google: 'Continue with Google',
     back: 'Back to log-in',
   },
   uyepress: {
     title: 'Admin sign-in',
     button: 'Sign in',
     passkey: 'Sign in with a passkey',
+    google: '',
     back: 'Back to sign-in',
   },
 } satisfies Record<Theme, Record<string, string>>;
@@ -106,7 +111,9 @@ for (const theme of THEMES) {
       });
     });
 
-    test('registration: an email, one password, consent, and a mail', async ({ context }) => {
+    test('registration: an email, consent and Turnstile, then a mail and a password', async ({
+      context,
+    }) => {
       const visitor = await Visitor.arrive(context, theme);
       const { page } = visitor;
       const email = address('register');
@@ -118,15 +125,19 @@ for (const theme of THEMES) {
         await visitor.follow('Sign up');
       }
       await visitor.see('Sign up', 'register');
-      await expect(page.locator('form input:visible')).toHaveCount(3);
+      await expect(page.locator('form input:visible')).toHaveCount(2);
+      await turnstile(page, 'register');
+      visitor.human = false;
+      await page.reload();
       await visitor.fill('Email', email);
-      await visitor.fill('Password', email);
       await page.getByLabel('I agree to the privacy policy').check();
+      visitor.human = true;
       await visitor.press('Create account');
-      await expect(page.getByText('Your username or email cannot be the password')).toBeVisible();
-      await visitor.see('Sign up', 'register-refused');
+      await expect(page.getByText(ROBOT)).toBeVisible();
+      await visitor.see('Sign up', 'register-robot');
+      await turnstile(page, 'register');
 
-      await visitor.fill('Password', PASSWORD);
+      await visitor.fill('Email', email);
       await page.getByLabel('I agree to the privacy policy').check();
       await visitor.press('Create account');
       await visitor.see('Check your mail', 'mail-sent');
@@ -135,8 +146,11 @@ for (const theme of THEMES) {
       const message = await mail(email);
       expect(message.Subject).toBe('Confirm the address of your UYE account');
       expect(message.HTML).toContain('30 minutes');
-      if (theme === 'uye') await readMail(context, message.HTML);
+      if (theme === 'uye') await readMail(context, message.HTML, 'confirm_address');
       await page.goto(message.link);
+      await visitor.see('New password', 'new-account-password');
+      await visitor.fill('New password', PASSWORD);
+      await visitor.press('Save password');
       await visitor.signedIn();
     });
 
@@ -151,6 +165,15 @@ for (const theme of THEMES) {
       await visitor.signIn('uye');
       await visitor.follow('Forgot password?');
       await visitor.see('Reset password', 'reset');
+      await turnstile(page, 'reset');
+      visitor.human = false;
+      await page.reload();
+      await visitor.fill('Email', email);
+      visitor.human = true;
+      await visitor.press('Send link');
+      await expect(page.getByText(ROBOT)).toBeVisible();
+      await visitor.see('Reset password', 'reset-robot');
+      await turnstile(page, 'reset');
       await visitor.follow(words.back);
       await visitor.follow('Forgot password?');
       await visitor.fill('Email', email);
@@ -393,29 +416,85 @@ for (const theme of THEMES) {
       await visitor.signedIn();
     });
 
-    test('Turnstile has its place on the pages that send mail', async ({ context }) => {
+    if (theme === 'uyepress') return; // no Google button there
+
+    test('Google: a new account, with consent and a mail', async ({ context }) => {
       const visitor = await Visitor.arrive(context, theme);
       const { page } = visitor;
-      await page.route(/\/login-actions\/reset-credentials/, async (route) => {
-        const answer = await route.fetch();
-        const body = (await answer.text()).replace(
-          '"pageId"',
-          '"turnstileSiteKey": "key", "pageId"',
-        );
-        await route.fulfill({ response: answer, body });
-      });
+      const email = (visitor.google = address('google-new'));
       await visitor.signIn('uye');
-      await visitor.follow('Forgot password?');
-      await expect(page.locator('form .cf-turnstile[data-sitekey="key"]')).toBeAttached();
+      await visitor.follow(words.google);
+      await visitor.see('One more step', 'google-consent');
+      await expect(page.getByText('I agree to the privacy policy')).toBeVisible();
+      await visitor.press('Cancel');
+      await visitor.page.waitForURL(/error=access_denied/);
+      await visitor.signIn('uye');
+      await visitor.follow(words.google);
+      await visitor.press('Create account');
+      await visitor.see('Check your mail', 'google-mail');
+      await page.goto((await mail(email)).link);
+      await visitor.signedIn();
+    });
+
+    test('Google: an account with the same address is connected after a proof', async ({
+      context,
+      browser,
+    }) => {
+      const visitor = await Visitor.arrive(context, theme);
+      const { page } = visitor;
+      const email = (visitor.google = address('google-link'));
+      await createUser('uye', email, PASSWORD);
+      await visitor.signIn('uye');
+      await visitor.follow(words.google);
+      await visitor.see('Check your mail', 'google-link');
+      await expect(page.getByText(email)).toBeVisible();
+
+      const message = await mail(email);
+      expect(message.Subject).toBe('Connect Google to your UYE account');
+      expect(message.HTML).toContain('30 minutes');
+      if (theme === 'uye') await readMail(context, message.HTML, 'connect');
+      const phone = await browser.newContext({ reducedMotion: 'reduce' });
+      const other = await Visitor.arrive(phone, theme);
+      await other.page.goto(message.link);
+      await other.see('Connect Google', 'google-link-confirm');
+      await other.follow('Continue');
+      await other.see('Done', 'google-link-done');
+      await phone.close();
+      await visitor.follow('Continue');
+      await visitor.signedIn();
+    });
+
+    test('Google: the password is a proof too', async ({ context }) => {
+      const visitor = await Visitor.arrive(context, theme);
+      const { page } = visitor;
+      const email = (visitor.google = address('google-password'));
+      await createUser('uye', email, PASSWORD);
+      await visitor.signIn('uye');
+      await visitor.follow(words.google);
+      await visitor.press('Another method');
+      await visitor.see('Choose a method', 'google-methods');
+      await visitor.press('Password Enter the password of your account.');
+      await expect(page.getByText('to connect Google')).toBeVisible();
+      await visitor.see(words.title, 'google-password');
+      await visitor.fill('Password', PASSWORD);
+      await visitor.press(words.button);
+      await visitor.signedIn();
     });
   });
 }
 
+/** Turnstile is on the page, with our key and the name that Keycloak expects, and it was drawn. */
+async function turnstile(page: Page, action: string) {
+  const box = page.locator(`form .cf-turnstile[data-sitekey="${SITE_KEY}"]`);
+  await expect(box).toHaveAttribute('data-action', action);
+  await expect(box.locator('iframe').contentFrame().getByText('box')).toBeVisible();
+}
+
 /** The mail has to look right and be readable without the styles of a page around it. */
-async function readMail(context: BrowserContext, html: string) {
+async function readMail(context: BrowserContext, html: string, button: string) {
   const visitor = await Visitor.arrive(context, 'uye');
   await visitor.page.setContent(html);
-  await expect(visitor.page.getByRole('link', { name: 'confirm_address' })).toBeVisible();
-  await visitor.look('uye-mail', ['light'], ['color-contrast', 'image-alt', 'link-name']);
+  await expect(visitor.page.getByRole('link', { name: button })).toBeVisible();
+  await visitor.look(`uye-mail-${button}`, ['light'], ['color-contrast', 'image-alt', 'link-name']);
   await visitor.page.close();
 }

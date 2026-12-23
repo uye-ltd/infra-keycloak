@@ -15,6 +15,14 @@ job bootstrap > "$tmp/job.log" 2>&1
 export TEST_INVITED_EMAIL=guest@example.com
 UYE_INVITE_EMAIL="$TEST_INVITED_EMAIL" job invite > "$tmp/job.log" 2>&1
 
-step 'browser'
-cd "$root/theme"
-pnpm exec playwright test "$@"
+# browser <projects> [arguments]: --pass-with-no-tests, because a filter can leave one part empty.
+browser() { (cd "$root/theme" && pnpm exec playwright test --pass-with-no-tests "$@"); }
+
+step 'as released, without the keys of Cloudflare and Google'
+browser --project=released "$@"
+
+step 'with the keys and open registration'
+turnstile_on
+google_on
+with_realm "$open_registration" apply
+browser --project=themes --project=switches "$@"

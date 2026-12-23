@@ -11,6 +11,8 @@ function env(name: string): string {
 export const KEYCLOAK = `http://localhost:${env('KEYCLOAK_PORT')}`;
 const MAILPIT = `http://localhost:${env('MAILPIT_PORT')}/api/v1`;
 export const INVITED = env('TEST_INVITED_EMAIL');
+export const SITE_KEY = env('OUTSIDE_TURNSTILE_SITE_KEY');
+export const SECRETS = [env('OUTSIDE_TURNSTILE_SECRET_KEY'), env('OUTSIDE_GOOGLE_CLIENT_SECRET')];
 
 export const THEMES = ['uye', 'lexikon', 'uyepress'] as const;
 export type Theme = (typeof THEMES)[number];

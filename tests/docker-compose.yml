@@ -1,0 +1,42 @@
+# On top of docker/docker-compose.yml: Cloudflare and Google are played by tests/outside.py. Their
+# names lead there inside the network, and Keycloak trusts its certificate, so the tests run the
+# same code and the same addresses as production and never leave the machine.
+services:
+  keycloak:
+    environment:
+      KC_TRUSTSTORE_PATHS: /outside.pem
+    volumes:
+      - ${TEST_DIR}/outside.pem:/outside.pem:ro
+    depends_on:
+      outside:
+        condition: service_healthy
+
+  # The released file with its switches off, see tests/lib.sh.
+  config:
+    volumes:
+      - ${TEST_DIR}/uye.yaml:/config/realms/uye.yaml:ro
+
+  outside:
+    image: docker.io/library/python:3.14-alpine@sha256:9d944bbbe74e157fd2489f44c5217fdf29c5edde90a11f1a99626570ae0ce193
+    command: [python, /outside.py]
+    environment:
+      TURNSTILE_SECRET_KEY: ${OUTSIDE_TURNSTILE_SECRET_KEY}
+      GOOGLE_CLIENT_ID: ${OUTSIDE_GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${OUTSIDE_GOOGLE_CLIENT_SECRET}
+    volumes:
+      - ${TEST_DIR}/outside.py:/outside.py:ro
+      - ${TEST_DIR}/outside.pem:/outside.pem:ro
+      - ${TEST_DIR}/outside.key:/outside.key:ro
+    healthcheck:
+      test: [CMD, nc, -z, 127.0.0.1, "443"]
+      interval: 1s
+      retries: 20
+    stop_grace_period: 1s
+    networks:
+      default:
+        aliases:
+          - challenges.cloudflare.com
+          - accounts.google.com
+          - oauth2.googleapis.com
+          - openidconnect.googleapis.com
+          - www.googleapis.com
