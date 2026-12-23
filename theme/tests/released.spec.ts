@@ -1,0 +1,77 @@
+/* Which theme appears where, in the realms exactly as they are released. */
+import { expect, test } from '@playwright/test';
+import { address, createUser, INVITED, KEYCLOAK, mail, PASSWORD } from './keycloak.ts';
+import { authorize, SIZES, Visitor } from './visitor.ts';
+
+const LEXIKON = { redirect_uri: 'https://lexikon.uye.rocks/auth/callback' };
+const GRAFANA = { redirect_uri: 'https://grafana.uye.rocks/login/generic_oauth' };
+// The markup of the account pages is Keycloak's; only the colours are ours.
+const COLOURS = ['color-contrast'];
+const account = { redirect_uri: `${KEYCLOAK}/realms/uye/account/` };
+
+test('Lexikon has its own page, without registration and Google', async ({ context }) => {
+  const visitor = await Visitor.arrive(context, 'lexikon');
+  const { page } = visitor;
+  await visitor.signIn('uye', 'lexikon', LEXIKON);
+  await visitor.see('Log in', 'released-login');
+  await expect(page.getByRole('button', { name: 'Log in with a passkey' })).toBeVisible();
+  await expect(page.getByText('Sign up')).toHaveCount(0);
+  await expect(page.getByText('Google')).toHaveCount(0);
+  const source = await (await page.request.get(authorize('uye', 'lexikon', LEXIKON))).text();
+  expect(source, 'nothing internal in the page source').not.toMatch(/uye-gate|"authSessionId"/);
+});
+
+test('uye-internal uses the theme uye and asks for a username', async ({ context }) => {
+  const visitor = await Visitor.arrive(context, 'uye');
+  await visitor.signIn('uye-internal', 'grafana', GRAFANA);
+  await visitor.see('Sign in', 'released-internal');
+  await expect(visitor.page.getByLabel('Username or email', { exact: true })).toBeVisible();
+});
+
+test('master keeps the standard page, which works without JavaScript', async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  const console = { redirect_uri: `${KEYCLOAK}/admin/master/console/` };
+  await page.goto(authorize('master', 'security-admin-console', console));
+  await expect(page.locator('form#kc-form-login #password')).toBeVisible();
+  await expect(page.locator('body')).not.toHaveClass(/uye|lexikon/);
+  await context.close();
+});
+
+test('an invitation asks for a password only and ends at Lexikon', async ({ context }) => {
+  const visitor = await Visitor.arrive(context, 'lexikon');
+  const message = await mail(INVITED);
+  expect(message.Subject).toBe('Set up your UYE account');
+  await visitor.page.goto(message.link);
+  await visitor.see('One more step', 'invitation');
+  await visitor.follow('Continue');
+  await visitor.see('New password', 'invitation-password');
+  await visitor.fill('New password', PASSWORD);
+  await visitor.press('Save password');
+  await visitor.see('Account updated', 'invitation-done');
+  await expect(visitor.page.getByRole('link', { name: 'Back to Lexikon' })).toHaveAttribute(
+    'href',
+    'https://lexikon.uye.rocks/',
+  );
+});
+
+test('the account pages are in the style of UYE', async ({ context }) => {
+  const visitor = await Visitor.arrive(context, 'uye');
+  const { page } = visitor;
+  const email = address('account');
+  await createUser('uye', email, PASSWORD);
+  await page.goto(account.redirect_uri);
+  await visitor.see('Sign in', 'released-login');
+  await page.setViewportSize(SIZES.phone); // or its menu stays open over the page
+  await visitor.fill('Email', email);
+  await visitor.fill('Password', PASSWORD);
+  await visitor.press('Sign in');
+  await expect(page.getByLabel(/Email/)).toHaveValue(email);
+  await expect(page.locator('body')).toHaveCSS('font-family', /IBM Plex Sans Latin/);
+  await expect(page.getByLabel(/First|Last/)).toHaveCount(0);
+  await visitor.look('account-profile', ['dark'], COLOURS);
+  await page.setViewportSize(SIZES.phone);
+  await page.goto(`${account.redirect_uri}account-security/signing-in`);
+  await expect(page.getByRole('heading', { name: 'Signing in' })).toBeVisible();
+  await visitor.look('account-signing-in', ['dark'], COLOURS);
+});
