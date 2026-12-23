@@ -11,7 +11,7 @@ Single sign-on for UYE at `https://auth.uye.rocks`, on Keycloak 26.8. This repos
 |---|---|---|
 | `master` | Keycloak administrators | MFA required, Keycloak's short default sessions |
 | `uye-internal` | Internal tools (Grafana) | MFA required, 30 day sessions |
-| `uye` | Applications | Email and password or passkey, TOTP optional, 30 day sessions, registration off, Turnstile and Google off until their keys exist |
+| `uye` | Applications | Email and password or passkey, TOTP optional except for uyepress, 30 day sessions, registration off, Turnstile and Google off until their keys exist |
 
 "MFA required" means a user-verified passkey, or a password with TOTP, a recovery code or a passkey. An account with no second factor must set up TOTP and recovery codes before its first login completes. The password grant is refused.
 
@@ -106,8 +106,9 @@ A one-shot container without ports, for example `docker run --rm --network auth-
 |---|---|---|
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | both or none | the second |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | both or none | the second |
+| `UYEPRESS_CLIENT_SECRET` | same value as `APP_SITES__UYEPRESS__CLIENT_SECRET` of uye-gate; without it the client exists but is disabled | yes |
 
-These four may have letters, digits, `.`, `-` and `_`. Every other value marked secret, except the database and temporary passwords, must be 64 lowercase hex characters (`openssl rand -hex 32`); the job refuses others. The job ignores variables it does not know, such as the names that older callers of `invite` pass. `docker run --env-file` does not strip quotes, so write bare `KEY=value` lines. Leave `WEBAUTHN_RP_ID` unset in production: the default is `uye.rocks`, and changing it later invalidates every passkey. Leave `LOGIN_THEME` unset too; only tests use it.
+The values of Cloudflare and Google may have letters, digits, `.`, `-` and `_`. Every other value marked secret, except the database and temporary passwords, must be 64 lowercase hex characters (`openssl rand -hex 32`); the job refuses others. The job ignores variables it does not know, such as the names that older callers of `invite` pass. `docker run --env-file` does not strip quotes, so write bare `KEY=value` lines. Leave `WEBAUTHN_RP_ID` unset in production: the default is `uye.rocks`, and changing it later invalidates every passkey. Leave `LOGIN_THEME` unset too; only tests use it.
 
 ### Networks
 
@@ -148,23 +149,67 @@ The client belongs to [uye-gate](https://github.com/uye-ltd/uye-gate), which kee
 
 Nobody gets `access` by default. `invite` grants it, and so does the console: Users, Role mapping, client role `lexikon` `access`. It applies with the next token, within 5 minutes, and the job never removes it.
 
+### uyepress
+
+The admin area, also behind uye-gate. As for Lexikon, except:
+
+| Setting | Value |
+|---|---|
+| Client ID | `uyepress`, disabled until the job has `UYEPRESS_CLIENT_SECRET` |
+| Redirect URI | `https://press.uye.rocks/auth/callback` |
+| Post-logout URI | `https://press.uye.rocks/` |
+| Access token | `aud` is `uyepress-api`, `azp` is `uyepress` |
+| Level | `acr` must be `"2"`; see "Levels" |
+| Role claim | `roles` in the access token: `["admin"]`; absent when the user has no role |
+
+Only the owner grants `admin`, by hand in the console and after the check below.
+
+### Levels
+
+The claim `acr` in the access token and the ID token says how strong the login was. It is a string.
+
+| `acr` | Login |
+|---|---|
+| `"2"` | A passkey with user verification, or a password or Google and then TOTP or the passkey, for a client that asks for level 2 |
+| `"1"` | A password or Google alone, a registration, and every login of a client that asks for nothing, whatever the user had |
+| `"0"` | Only for a client that asks for nothing: a session without a level, for example from before the levels |
+
+- Only uyepress asks for level 2. For the others nothing changes: TOTP is asked only where the user set it up.
+- **uyepress asks for a second factor at every login**, also in a session that used one a minute ago for something else. Within one login one code is enough.
+- A session that another site opened is raised: the user enters only the second factor, and nobody is logged out anywhere. A session from before the levels needs the password too.
+- **The level belongs to the login.** Renewed tokens keep `"2"` until the session of uyepress ends, at most 30 days after the login that opened the Keycloak session. No timer lowers it.
+- The client has `minimum.acr.value: "2"`, so a login needs level 2 whatever `acr_values` in the address says. **This does not cover a registration**: one that starts on the login page of uyepress ends with a token at level 1. So the gate checks `acr` in the ID token and the backend in every access token.
+- Ask with `acr_values`, not with an essential `acr` in `claims`: Keycloak checks the latter also at the end of a password reset and stops it.
+- Recovery codes give no level. They only confirm a password reset.
+
+**An account without a second factor** cannot log in to uyepress. It gets a page that says so, and no setup there: whoever has only the password would set up their own. The account pages, `https://auth.uye.rocks/realms/uye/account/`, let the first passkey or app in with the password alone. From then on Keycloak asks for one of them before another is added or one is removed.
+
+The role `admin` opens nothing without a second factor, but it outlives the factor. So the owner keeps this order:
+
+1. The person adds a passkey or an app on the account pages and tells the owner how many there are and when they were added.
+2. The owner compares that with Users, Credentials in the console, and only then grants `admin`.
+3. A lost factor: first take `admin` away, then delete the factor and reset the password. The person starts again at 1. The same when somebody removes their last factor.
+
+A refusal counts as a failed login. Ten of them, or two within a second, lock the password and Google login of the account for a minute or more, as wrong passwords do.
+
 ## Themes
 
 [Keycloakify](https://docs.keycloakify.dev) builds one jar from `theme/`. It holds the login themes `uye`, `lexikon` and `uyepress`, and the account and mail themes `uye`.
 
 | | Login pages | Account pages | Mail |
 |---|---|---|---|
-| `uye` | `uye`; the client `lexikon` has its own, `lexikon` | `uye` | `uye` |
+| `uye` | `uye`; the clients `lexikon` and `uyepress` have their own | `uye` | `uye` |
 | `uye-internal` | `uye` | `uye` | `uye` |
 | `master` | Keycloak's own | Keycloak's own | none |
 
-`master` stays on the standard theme, so the way in for the administrator does not depend on our code. `uyepress` waits for its client. A client gets a theme with the attribute `login_theme`.
+`master` stays on the standard theme, so the way in for the administrator does not depend on our code. A client gets a theme with the attribute `login_theme`.
 
 | Page | Where it appears |
 |---|---|
 | Login: password, passkey button and autofill | Every login. In `uye` by email, in `uye-internal` by username or email |
-| Code from the app | After the password: always in `uye-internal`, in `uye` when the user set up an app. After a reset link when the account has a second factor |
-| Passkey as second step, recovery code, another method | The same places in `uye-internal`; in `uye` only after a reset link |
+| Code from the app | After the password: always in `uye-internal`, in `uye` when the user set up an app. At every login to uyepress. After a reset link when the account has a second factor |
+| Passkey as second step, another method | The same places in `uye-internal`; in `uye` for uyepress and after a reset link |
+| Recovery code | After the password in `uye-internal`; after a reset link |
 | Reset request, new password | "Forgot password?" and its link, the invitation, "Update" in the account pages, the first login of the administrator |
 | Connect an app, recovery codes | First login in `uye-internal`; the account pages |
 | Add a passkey, passkey failed, remove a method | The account pages |
@@ -178,7 +223,7 @@ Every other page shows Keycloakify's content in the look of the theme.
 - **The pages of our themes need JavaScript**, because Keycloakify renders them in the browser. Without it they say so. The pages of `master`, the mails and their plain text version work without it.
 - The browser loads nothing from other hosts, except Turnstile on the registration and reset pages. Fonts (OFL, Latin, with their licences) and pictures are in the jar.
 - The page source holds only what the pages use. `theme/vite.config.ts` lists what is left out, for example the internal logout address of a client.
-- **Back to the standard pages without a new image:** in the console of `master` choose `keycloak.v2` under Realm settings, Themes, Login theme, in `uye` and `uye-internal`, and in the client `lexikon` under Login settings. It works at once and lasts until the job applies the realms again, that is until the next release or a changed secret. With Turnstile on, nobody can reset a password meanwhile.
+- **Back to the standard pages without a new image:** in the console of `master` choose `keycloak.v2` under Realm settings, Themes, Login theme, in `uye` and `uye-internal`, and in the clients `lexikon` and `uyepress` under Login settings. It works at once and lasts until the job applies the realms again, that is until the next release or a changed secret. With Turnstile on, nobody can reset a password meanwhile.
 
 ## Registration, Turnstile and Google
 
@@ -221,7 +266,7 @@ With Google: the account, the consent on a page of its own, then the same mail. 
 - An account with the same address is never linked by itself. The person opens a link from a mail or enters the password of the account.
 - The password of an account whose address was never verified is removed when the owner of the address comes with Google.
 - Google replaces the password and nothing more: with TOTP set up, the code is asked after every login with Google.
-- **uyepress (stage 5):** its page has no Google button, but one session serves all clients of `uye`. Somebody can log in with Google elsewhere and then open uyepress. So its backend must check the role and an `acr` of the second level, and its client must ask for that level. A session from Google or from a password alone does not have it.
+- The page of uyepress has no Google button, but one session serves all clients of `uye`. Whoever logged in with Google elsewhere enters only the second factor there; see "Levels".
 
 ### Turnstile
 
@@ -310,7 +355,7 @@ An interrupted run is repeated with the same command: until step 3 finishes the 
 
 - The job overwrites every setting declared in YAML, so manual changes to declared settings do not last. Undeclared settings are left alone.
 - It never deletes anything. Users, their roles, and clients, roles or groups created by hand survive. An entity removed from YAML must also be deleted in the console.
-- Changing a login flow recreates it: logins in progress fail and must be restarted. Switching Turnstile on or off does this to the reset flow of `uye`.
+- Changing a login flow recreates it: logins in progress fail and must be restarted, open sessions stay. Switching Turnstile on or off does this to the reset flow of `uye`.
 - People are never listed in YAML, because this repository is public.
 
 ## Recovery
@@ -321,7 +366,7 @@ If `uye-config` stops working, or its secret has to be rotated, stop Keycloak an
 kc.sh bootstrap-admin service --optimized --client-id:env=KC_BOOTSTRAP_ADMIN_CLIENT_ID --client-secret:env=KC_BOOTSTRAP_ADMIN_CLIENT_SECRET
 ```
 
-Start Keycloak and run `bootstrap` with the new `UYE_CONFIG_CLIENT_SECRET`. The Grafana and Lexikon secrets need no such step: change one in both places and run `bootstrap`.
+Start Keycloak and run `bootstrap` with the new `UYE_CONFIG_CLIENT_SECRET`. The Grafana, Lexikon and uyepress secrets need no such step: change one in both places and run `bootstrap`.
 
 An administrator who lost every second factor needs another administrator to delete their OTP credential, or the same temporary account.
 

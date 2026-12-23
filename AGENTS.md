@@ -18,6 +18,7 @@ CI signs and promotes only from protected `main`; a merge is a production releas
 - Another provider never links an account without a proof, never vouches for an address, and never replaces the second factor. Only `uye` may have one.
 - `master` gets no mail server, no reset and no email verification.
 - Any new client: exact `https` redirect URIs, PKCE S256, `fullScopeAllowed: false` with explicit scope mappings, no password grant.
+- Level 2 must stay the last part of `browser-levels`, with a maximum age of 0, and must refuse an account without a second factor instead of offering a setup. Recovery codes stay out of it. `level-2` and `google-level-2` are copies; edit both, `tests/lint_realms.py` compares them.
 - Do not change `webAuthnPolicyPasswordlessRpId`; every passkey depends on it.
 - `bootstrap` must stay repeatable. The temporary account is deleted last. Secrets never reach argv or output.
 - Build options (`KC_DB`, features, health, metrics, event metrics) go in the builder stage; runtime options go in the final stage. `start --optimized` exits if a build option differs at runtime.
