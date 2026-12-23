@@ -471,12 +471,12 @@ The contract is in the READMEs: here "uyepress" and "Levels", in uye-gate "uyepr
 
 1. Merge this pull request. Keycloak restarts, logins pause for about a minute, and a login that is open in a browser must be started again. Sessions stay. Check: `infra-keycloak` is `ok`, the log of the job says `uyepress: off, no secret`, a login to Lexikon and to Grafana works.
 2. Raise the pinned commit of this repository in the CI of uye-gate to the merged one, then merge uye-gate#13. The gate restarts, Lexikon pauses for some seconds. Check: an open session of Lexikon still works.
-3. infra-ansible (5C): in one change, teach `uye-keycloak-sync` the key `UYEPRESS_CLIENT_SECRET`, which it refuses today, create the secret, and give the gate all variables of the site and the networks. Run `keycloak.yml`, then `uye-gate.yml`: the other way round the login shows an error of Keycloak until the client exists. Check: `uyepress: on` in the log of the job; with `Host: press.uye.rocks`, `127.0.0.1:8017/auth/login` redirects to `auth.uye.rocks` with `acr_values=2`; an open session of Lexikon still works.
+3. infra-ansible (5C): in one change, teach `uye-keycloak-sync` the key `UYEPRESS_CLIENT_SECRET`, which it refuses today, create the secret, and give the gate all variables of the site and the networks. Run `keycloak.yml`, then `uye-gate.yml`: the other way round the login ends at an error page of Keycloak, because the client is still disabled. Check: `uyepress: on` in the log of the job; with `Host: press.uye.rocks`, `127.0.0.1:8017/auth/login` redirects to `auth.uye.rocks` with `acr_values=2`; an open session of Lexikon still works.
 4. The owner adds a passkey on the account pages, checks it in the console and only then grants `admin`; README, "Levels".
 5. The backend of uyepress accepts the token beside the old password (5B). It needs `auth-net` for the keys and `gate-net` for the gate.
 6. The edge (5C): `/auth/` and `/api/` of `press.uye.rocks` to the gate, except `/api/v1/public/`. Redact the query strings under `/auth/`, as for Lexikon. The old password form still works through the gate.
 7. The web client of uyepress with the new login (5B). Check: login with the passkey, a cover, a logout; an account without a second factor gets the page that says so.
-8. Remove the password login of the backend.
+8. Remove the password login of the backend. Until then the old password still opens the admin area without a second factor.
 
 ### Way back
 
@@ -494,4 +494,4 @@ The contract is in the READMEs: here "uyepress" and "Levels", in uye-gate "uyepr
 
 ### For later stages
 
-- Lexikon's tokens now say `acr` `"1"`, also after a login with a passkey. Its backend ignores the claim.
+- Lexikon's tokens say `acr` `"1"` also after a login with a passkey, because Lexikon asks for no level. Its backend ignores the claim.
