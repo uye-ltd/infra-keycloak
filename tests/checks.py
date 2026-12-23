@@ -14,6 +14,7 @@ INTERNAL_REALM = "uye-internal"
 PASSWORD = "correct-horse-battery"
 GRAFANA_SECRET = os.environ["GRAFANA_CLIENT_SECRET"]
 LEXIKON_REDIRECT = "https://lexikon.uye.rocks/auth/callback"
+SITES = {"lexikon": LEXIKON_REDIRECT, "uyepress": "https://press.uye.rocks/auth/callback"}
 config = Admin("uye-config", os.environ["UYE_CONFIG_CLIENT_SECRET"])
 temporary = Admin(os.environ["KC_BOOTSTRAP_ADMIN_CLIENT_ID"], os.environ["KC_BOOTSTRAP_ADMIN_CLIENT_SECRET"])
 
@@ -98,7 +99,9 @@ def settings():
     expect(not {"loginTheme", "emailTheme", "accountTheme"} & {k for k, v in master.items() if v},
            "master: only standard themes")
     lexikon = config("GET", "uye/clients?clientId=lexikon")[0]
-    expect(lexikon["attributes"]["login_theme"] == (forms or "lexikon"), "uye: Lexikon has its own login theme")
+    uyepress = config("GET", "uye/clients?clientId=uyepress")[0]
+    expect([client["attributes"]["login_theme"] for client in (lexikon, uyepress)]
+           == ([forms] * 2 if forms else ["lexikon", "uyepress"]), "uye: Lexikon and uyepress have their own login themes")
     attributes = {realm: {a["name"]: a for a in config("GET", f"{realm}/users/profile")["attributes"]}
                   for realm in ("uye", INTERNAL_REALM)}
     expect(set(attributes["uye"]) == {"username", "email"}, "uye: the profile has no names")
@@ -176,6 +179,7 @@ def manual_state():
     assign_client_role(INTERNAL_REALM, "manual-user", "grafana", "viewer")
     create_user("uye", "manual@example.com")
     assign_client_role("uye", "manual@example.com", "lexikon", "access")
+    assign_client_role("uye", "manual@example.com", "uyepress", "admin")
     config("POST", "uye/roles", {"name": "manual-role"})
     config("POST", "uye/clients", {"clientId": "manual-client", "publicClient": True})
     config("POST", "uye/groups", {"name": "manual-group"})
@@ -188,7 +192,8 @@ def manual_survives():
     names = lambda realm, user: json.dumps(config("GET", f"{realm}/users/{config.user_id(realm, user)}/role-mappings"))
     expect('"viewer"' in names(INTERNAL_REALM, "manual-user"), "manually assigned Grafana role survives")
     expect('"manual-role"' in names("uye", "manual@example.com"), "manually assigned realm role survives")
-    expect('"access"' in names("uye", "manual@example.com"), "manually granted Lexikon access survives")
+    expect('"access"' in names("uye", "manual@example.com") and '"admin"' in names("uye", "manual@example.com"),
+           "manually granted access to Lexikon and uyepress survives")
     expect(config.client_uuid("uye", "manual-client"), "manually created client survives")
     expect([g for g in config("GET", "uye/groups") if g["name"] == "manual-group"], "manually created group survives")
 
@@ -196,7 +201,7 @@ def manual_survives():
 def drift():
     """Weaken declared settings by hand; the next apply must put them back."""
     config("PUT", "uye", {"registrationAllowed": True, "editUsernameAllowed": True, "accessTokenLifespan": 999,
-                          "emailTheme": "keycloak"})
+                          "emailTheme": "keycloak", "browserFlow": "browser"})
     config("PUT", INTERNAL_REALM, {"browserFlow": "browser", "resetCredentialsFlow": "reset credentials",
                                    "verifyEmail": False})
     config("PUT", "uye", {"smtpServer": {"host": "evil.example", "from": "x@evil.example"}})
@@ -206,10 +211,16 @@ def drift():
     client = config("GET", "uye/clients?clientId=lexikon")[0]
     client["attributes"].update({"backchannel.logout.url": "https://evil.example/", "login_theme": "base"})
     config("PUT", f"uye/clients/{client['id']}", {**client, "fullScopeAllowed": True})
+    client = config("GET", "uye/clients?clientId=uyepress")[0]
+    client["attributes"]["minimum.acr.value"] = "1"
+    config("PUT", f"uye/clients/{client['id']}", client)
+    flow = config("GET", "uye/authentication/flows/browser-levels/executions")
+    refusal = next(e for e in flow if e.get("providerId") == "deny-access-authenticator")
+    config("PUT", "uye/authentication/flows/browser-levels/executions", {**refusal, "requirement": "DISABLED"})
     flow = config("GET", f"{INTERNAL_REALM}/authentication/flows/browser-mfa/executions")
     otp = next(e for e in flow if e.get("providerId") == "auth-otp-form" and e["requirement"] == "REQUIRED")
     config("PUT", f"{INTERNAL_REALM}/authentication/flows/browser-mfa/executions", {**otp, "requirement": "DISABLED"})
-    print("  registration, token lifetime, login and reset flows, themes, mail server, clients and MFA step changed by hand")
+    print("  registration, token lifetime, login and reset flows, themes, mail server, clients, MFA step and level 2 changed by hand")
 
 
 # --- logins --------------------------------------------------------------------------------
@@ -246,9 +257,9 @@ def finish_setup(browser):
     return done
 
 
-def forgive(user):
+def forgive(user, realm=INTERNAL_REALM):
     """Failures in quick succession lock an account for a minute; clear that between checks."""
-    config("DELETE", f"{INTERNAL_REALM}/attack-detection/brute-force/users/{user}")
+    config("DELETE", f"{realm}/attack-detection/brute-force/users/{user}")
 
 
 def mfa():
@@ -706,6 +717,253 @@ def lexikon_client():
     expect(status in (400, 401) and "access_token" not in answer, "lexikon: the client gets no token without a user")
 
 
+# --- levels ----------------------------------------------------------------------------------
+
+NO_FACTOR = "This site needs a passkey or an authenticator app."
+
+
+def site_login(client, browser=None, **extra):
+    """The login of uye-gate; for uyepress it asks for level 2."""
+    level = {"acr_values": "2"} if client == "uyepress" else {}
+    return (browser or Browser()).authorize("uye", client, SITES[client], **{**level, **extra})
+
+
+def redeem(browser, client):
+    status, answer = browser.redeem("uye", client, os.environ[client.upper() + "_CLIENT_SECRET"])
+    if status != 200:
+        raise AssertionError(f"{client}: the code was not redeemed: {answer}")
+    return answer
+
+
+def refresh(client, answer):
+    return token_request("uye", {"grant_type": "refresh_token", "refresh_token": answer["refresh_token"],
+                                 "client_id": client, "client_secret": os.environ[client.upper() + "_CLIENT_SECRET"]})
+
+
+def level(browser, client, answer=None):
+    """The level that the gate reads in the ID token and the backend in the access token."""
+    answer = answer or redeem(browser, client)
+    access, identity = (claims(answer[kind])["acr"] for kind in ("access_token", "id_token"))
+    if access != identity:
+        raise AssertionError(f"{client}: acr is {access} in the access token and {identity} in the ID token")
+    return access
+
+
+def refused(browser):
+    return browser.code is None and browser.status == 401 and NO_FACTOR in browser.text and not browser.forms
+
+
+def user_with(name, *factors):
+    """A user with a password and with TOTP, a passkey or both; returns the ID and the factors."""
+    key, found = os.urandom(10).hex(), {}
+    credentials = [{"type": "password", "value": PASSWORD, "temporary": False}]
+    if "totp" in factors:
+        found["totp"] = Totp(key)
+        credentials.append({"type": "otp", "secretData": json.dumps({"value": key}), "credentialData": json.dumps(
+            {"subType": "totp", "digits": 6, "period": 30, "algorithm": "HmacSHA1"})})
+    user = create_user("uye", name, credentials=credentials)
+    if "passkey" in factors:
+        browser = account_login("uye", kc_action="webauthn-register-passwordless").password(name, PASSWORD)
+        found["passkey"] = Passkey()
+        if not found["passkey"].register(browser).code:
+            raise AssertionError(f"no passkey for {name}: {browser.shown()}")
+    return user, found
+
+
+def uyepress_off():
+    """As on a server that has no secret for uyepress yet."""
+    client = config("GET", "uye/clients?clientId=uyepress")[0]
+    browser = site_login("uyepress")
+    expect(not client["enabled"] and browser.status == 400 and not browser.forms,
+           "uyepress: without the secret the client exists, but nobody can log in")
+
+
+def uyepress_client():
+    """What uye-gate and the backend of uyepress rely on."""
+    name = "press-admin@example.com"
+    user, factors = user_with(name, "passkey")
+    login = lambda: redeem(factors["passkey"].authenticate(site_login("uyepress")), "uyepress")
+    answer = login()
+    access, identity = claims(answer["access_token"]), claims(answer["id_token"])
+    expect((access["iss"], access["aud"], access["azp"], access["acr"])
+           == (f"{PUBLIC}/realms/uye", "uyepress-api", "uyepress", "2"), "uyepress: issuer, audience, client and level")
+    expect(identity["aud"] == "uyepress" and identity["sid"] == access["sid"] and identity["nonce"] == "n",
+           "uyepress: the ID token has the client, the nonce and the session ID")
+    expect("roles" not in access, "uyepress: without the role there is no claim roles, also at level 2")
+    assign_client_role("uye", name, "lexikon", "access")
+    expect("roles" not in claims(login()["access_token"]), "uyepress: a role in Lexikon does not count")
+    assign_client_role("uye", name, "uyepress", "admin")
+    answer = login()
+    expect(claims(answer["access_token"])["roles"] == ["admin"], "uyepress: the granted role arrives as roles=['admin']")
+    client = config.client_uuid("uye", "uyepress")
+    config("DELETE", f"uye/users/{user}/role-mappings/clients/{client}", [config("GET", f"uye/clients/{client}/roles/admin")])
+    status, answer = refresh("uyepress", answer)
+    expect(status == 200 and "roles" not in claims(answer["access_token"]), "uyepress: a revoked role is gone after the next refresh")
+
+    browser = site_login("uyepress", code_challenge=None, code_challenge_method=None)
+    expect("kc-form-login" not in browser.forms and "error=invalid_request" in browser.url, "uyepress: login without PKCE is refused")
+    for redirect in ("https://press.uye.rocks/", SITES["uyepress"] + "/x", SITES["uyepress"].replace("https", "http"), LEXIKON_REDIRECT):
+        browser = Browser().authorize("uye", "uyepress", redirect)
+        expect(browser.status == 400 and not browser.forms, f"uyepress: redirect to {redirect} is refused")
+    for grant in ({"grant_type": "client_credentials"}, {"grant_type": "password", "username": name, "password": PASSWORD}):
+        status, answer = token_request("uye", {**grant, "client_id": "uyepress", "client_secret": os.environ["UYEPRESS_CLIENT_SECRET"]})
+        expect(status in (400, 401) and "access_token" not in answer, f"uyepress: no token for {grant['grant_type']}")
+
+
+def levels():
+    """Lexikon asks for nothing, uyepress for level 2; both in one browser."""
+    name = "only-password@example.com"
+    user, _ = user_with(name)
+    assign_client_role("uye", name, "uyepress", "admin")
+    browser = site_login("lexikon").password(name, PASSWORD)
+    answer = redeem(browser, "lexikon")
+    expect(level(browser, "lexikon", answer) == "1", "levels: a password alone logs in to Lexikon and gives level 1")
+    expect(refused(site_login("uyepress", browser)), "levels: without a second factor uyepress refuses that session and offers no setup")
+    wish = lambda essential: json.dumps({"id_token": {"acr": {"essential": essential, "values": ["1"]}}})
+    for asked in ({"acr_values": None}, {"acr_values": "0"}, {"acr_values": "1"}, {"acr_values": "9"}, {"kc_action": "CONFIGURE_TOTP"},
+                  {"acr_values": None, "claims": wish(False)}, {"acr_values": None, "claims": wish(True)}):
+        site_login("uyepress", browser, **asked)
+        if browser.code or browser.forms or browser.status < 400:
+            raise AssertionError(f"levels: {asked} led past level 2: {browser.shown()}")
+    print("  ok: levels: the same whatever the URL asks for")
+    forgive(user, "uye")
+    expect(refused(site_login("uyepress").password(name, PASSWORD)), "levels: it also refuses a new login with the password alone")
+    forgive(user, "uye")
+    expect(site_login("lexikon", browser).code and refresh("lexikon", answer)[0] == 200, "levels: the refusal logs nobody out of Lexikon")
+
+    name = "with-totp@example.com"
+    user, factors = user_with(name, "totp")
+    browser = site_login("lexikon").password(name, PASSWORD)
+    browser.submit("kc-otp-login-form", otp=factors["totp"].code())
+    before = redeem(browser, "lexikon")
+    expect(level(browser, "lexikon", before) == "1", "levels: Lexikon asks for TOTP where it is set up, as before, and gets level 1")
+    site_login("uyepress", browser)
+    expect(browser.code is None and "kc-otp-login-form" in browser.forms, "levels: uyepress asks this session for the second factor only")
+    browser.submit("kc-otp-login-form", otp="000000")
+    expect(browser.code is None, "levels: a wrong code does not raise it")
+    forgive(user, "uye")
+    browser.submit("kc-otp-login-form", otp=factors["totp"].code())
+    raised = redeem(browser, "uyepress")
+    expect(level(browser, "uyepress", raised) == "2" and claims(raised["id_token"])["sid"] == claims(before["id_token"])["sid"],
+           "levels: the right code raises the same session to level 2")
+    status, again = refresh("lexikon", before)
+    expect(status == 200 and level(browser, "lexikon", again) == "1" and level(site_login("lexikon", browser), "lexikon") == "1",
+           "levels: Lexikon stays logged in and stays at level 1")
+    for _ in range(2):
+        status, raised = refresh("uyepress", raised)
+        if status != 200 or level(browser, "uyepress", raised) != "2":
+            raise AssertionError(f"levels: a refresh changed the level: {status}")
+    print("  ok: levels: refreshed tokens keep level 2")
+    site_login("uyepress", browser)
+    expect(browser.code is None and "kc-otp-login-form" in browser.forms, "levels: the next login to uyepress asks again")
+
+    # Logout anywhere ends the session for both sites; the gate's tests cover the back channel.
+    status, _, _ = http_request("GET", f"{PUBLIC}/realms/uye/protocol/openid-connect/logout?" + urlencode(
+        {"id_token_hint": raised["id_token"], "post_logout_redirect_uri": "https://press.uye.rocks/"}),
+        {"Cookie": "; ".join(f"{k}={v}" for k, v in browser.cookies.items())})
+    expect(status == 302 and refresh("uyepress", raised)[0] == refresh("lexikon", again)[0] == 400
+           and "kc-form-login" in site_login("lexikon", browser).forms, "levels: a logout from uyepress ends both")
+
+    name = "one-code@example.com"
+    _, factors = user_with(name, "totp")
+    browser = site_login("uyepress").password(name, PASSWORD)
+    browser.submit("kc-otp-login-form", otp=factors["totp"].code())
+    expect(level(browser, "uyepress") == "2", "levels: a new login with password and one code gives level 2")
+
+    name = "with-passkey@example.com"
+    user, factors = user_with(name, "passkey")
+    passkey = factors["passkey"]
+    expect(level(passkey.authenticate(site_login("uyepress")), "uyepress") == "2", "levels: a passkey alone gives level 2")
+    browser = passkey.authenticate(site_login("lexikon"))
+    expect(level(browser, "lexikon") == "1", "levels: with a passkey Lexikon still reads level 1, it asked for nothing more")
+    for browser in (browser, Browser()):
+        site_login("uyepress", browser)
+        if "kc-form-login" in browser.forms:
+            browser.password(name, PASSWORD)
+        expect(browser.code is None and "webauth" in browser.forms, "levels: the password asks for the passkey")
+        passkey.authenticate(browser, verified=False)
+        expect(browser.code is None, "levels: a passkey without user verification is refused")
+        forgive(user, "uye")
+        site_login("uyepress", browser)
+        if "kc-form-login" in browser.forms:
+            browser.password(name, PASSWORD)
+        expect(level(passkey.authenticate(browser), "uyepress") == "2", "levels: a verified passkey gives level 2")
+
+
+def second_factor():
+    """Whoever has only the password must not get a second factor of their own on an account that has one."""
+    name = "stolen-password@example.com"
+    user, factors = user_with(name, "passkey")
+    actions = ["CONFIGURE_TOTP", "webauthn-register-passwordless"]
+    credentials = lambda: {c["type"]: c["id"] for c in config("GET", f"uye/users/{user}/credentials")}
+    actions.append("delete_credential:" + credentials()["webauthn-passwordless"])
+    browser = account_login("uye").password(name, PASSWORD)
+    token = browser.redeem("uye", "account-console", "")[1]["access_token"]
+    for action in actions:
+        for thief in (browser, Browser()):
+            thief.authorize("uye", "account-console", f"{PUBLIC}/realms/uye/account/", kc_action=action)
+            if "kc-form-login" in thief.forms:
+                thief.password(name, PASSWORD)
+            if thief.code or set(thief.forms) - {"webauth", "authn_select"}:
+                raise AssertionError(f"second factor: {action} with a password alone: {thief.shown()}")
+        print(f"  ok: second factor: the password alone cannot use {action.split(':')[0]}")
+    status, _, _ = http_request("DELETE", f"{PUBLIC}/realms/uye/account/credentials/{credentials()['webauthn-passwordless']}",
+                                {"Authorization": "Bearer " + token, "Accept": "application/json"})
+    expect(status == 403 and set(credentials()) == {"password", "webauthn-passwordless"},
+           "second factor: the account API does not remove the passkey either")
+    browser = account_login("uye", kc_action="CONFIGURE_TOTP").password(name, PASSWORD)
+    factors["passkey"].authenticate(browser)
+    expect("kc-totp-settings-form" in browser.forms, "second factor: with the passkey the owner can add an app")
+
+    # Recovery codes help with a new password and nothing else.
+    name = "only-codes@example.com"
+    user, _ = user_with(name)
+    browser = account_login("uye", kc_action="CONFIGURE_RECOVERY_AUTHN_CODES").password(name, PASSWORD)
+    expect("codes" in finish_setup(browser) and refused(site_login("uyepress").password(name, PASSWORD)),
+           "second factor: recovery codes are none, uyepress refuses the account")
+
+    # A reset that starts on the login page of uyepress, with the mail opened in the same browser.
+    name = "press-reset@example.com"
+    _, factors = user_with(name, "totp")
+    browser = site_login("uyepress")
+    browser.open(browser.forms["kc-form-login"]["action"].replace("/authenticate", "/reset-credentials"))
+    browser.submit("kc-reset-password-form", username=name)
+    browser.open(link(name, 1)).submit("kc-otp-login-form", otp=factors["totp"].code())
+    change_password(browser, "another-horse-battery")
+    expect(browser.code is None and "Account updated" in browser.text, "second factor: a reset from uyepress works and opens no session")
+    browser = site_login("uyepress", browser).password(name, "another-horse-battery")
+    expect(browser.code is None and "kc-otp-login-form" in browser.forms, "second factor: then the login asks for the code")
+
+
+def google_levels():
+    """Google counts as a password."""
+    login = lambda client, name: google_login(name, browser=site_login(client))
+    name = "google-alone@example.com"
+    user, _ = user_with(name)
+    link_google(name)
+    expect(refused(login("uyepress", name)), "levels: Google alone does not log in to uyepress")
+    forgive(user, "uye")
+    browser = login("lexikon", name)
+    expect(level(browser, "lexikon") == "1" and refused(site_login("uyepress", browser)),
+           "levels: Google alone gives Lexikon level 1, and uyepress refuses that session")
+
+    name = "google-totp@example.com"
+    _, factors = user_with(name, "totp")
+    link_google(name)
+    browser = login("uyepress", name)
+    expect(browser.code is None and "kc-otp-login-form" in browser.forms, "levels: Google then asks for TOTP")
+    browser.submit("kc-otp-login-form", otp=factors["totp"].code())
+    expect(level(browser, "uyepress") == "2", "levels: Google and one code give level 2")
+
+    name = "google-passkey@example.com"
+    _, factors = user_with(name, "passkey")
+    link_google(name)
+    expect(level(login("lexikon", name), "lexikon") == "1", "levels: with a passkey, Google alone still opens Lexikon")
+    browser = login("uyepress", name)
+    expect(browser.code is None and "webauth" in browser.forms, "levels: and uyepress asks for the passkey")
+    expect(level(factors["passkey"].authenticate(browser), "uyepress") == "2", "levels: Google and the passkey give level 2")
+
+
 # --- Turnstile, registration and Google ------------------------------------------------------
 
 CLOUDFLARE = "https://challenges.cloudflare.com"
@@ -948,6 +1206,16 @@ def registration_open():
     browser.open(browser.url)
     expect(browser.code is None, "register: the browser that registered is not logged in by a mail opened elsewhere")
 
+    # Keycloak applies the levels to logins only: a registration completes without one. The gate and
+    # the backend of uyepress must look at the claim.
+    name = "press-newcomer@example.com"
+    browser = site_login("uyepress")
+    browser.open(browser.forms["kc-form-login"]["action"].replace("/authenticate", "/registration"))
+    browser.submit("kc-register-form", email=name, termsAccepted="on", **turnstile("register"))
+    change_password(browser.open(link(name, 1)), PASSWORD)
+    expect(level(browser, "uyepress") == "1", "register: from the login page of uyepress it gives level 1, never 2")
+    expect("kc-form-login" in site_login("uyepress", browser).forms, "register: the next login to uyepress starts over")
+
     name = "googler@example.com"
     browser = google_login(name)
     expect(browser.code is None and "terms_and_conditions" not in attribute(name), "google: a new account is asked for consent")
@@ -1010,6 +1278,11 @@ def seed_release():
     expect(browser.code, "login works on the previous release")
     with open(sys.argv[2], "w", encoding="utf-8") as stream:
         json.dump({"key": app.key, "last": app.last}, stream)
+    _, factors = user_with("reader@example.com", "totp")
+    browser = site_login("lexikon").password("reader@example.com", PASSWORD)
+    expect(browser.submit("kc-otp-login-form", otp=factors["totp"].code()).code, "Lexikon opens a session on the previous release")
+    with open(sys.argv[2] + ".lexikon", "w", encoding="utf-8") as stream:
+        json.dump({"cookies": browser.cookies, "key": factors["totp"].key, "last": factors["totp"].last}, stream)
 
 
 def check_release():
@@ -1021,6 +1294,21 @@ def check_release():
     check_grafana_tokens(browser, ["editor"])
     with open(sys.argv[2], "w", encoding="utf-8") as stream:
         json.dump({"key": app.key, "last": app.last}, stream)
+
+
+def upgraded_session():
+    """A session from before the levels, whatever its login had."""
+    with open(sys.argv[2] + ".lexikon", encoding="utf-8") as stream:
+        saved = json.load(stream)
+    browser = Browser()
+    browser.cookies = saved["cookies"]
+    expect(level(site_login("lexikon", browser), "lexikon") != "2", "Lexikon stays logged in after the upgrade, below level 2")
+    site_login("uyepress", browser)
+    expect(browser.code is None and "kc-form-login" in browser.forms, "uyepress asks that session for the password")
+    browser.submit("kc-form-login", password=PASSWORD)
+    expect(browser.code is None and "kc-otp-login-form" in browser.forms, "and for the second factor")
+    browser.submit("kc-otp-login-form", otp=Totp(saved["key"], saved["last"]).code())
+    expect(level(browser, "uyepress") == "2" and site_login("lexikon", browser).code, "then it has level 2, and Lexikon stays logged in")
 
 
 def upgraded_profile():

@@ -99,8 +99,21 @@ for provider in realms["uye"]["identityProviders"]:
                                ("idp-username-password-form", None, "ALTERNATIVE")]:
         fail(f"uye: {provider['alias']} must create accounts only while registration is on and link only after a proof")
     if steps[provider["postBrokerLoginFlowAlias"]] != [
-            ("allow-access-authenticator", None, "REQUIRED"), (None, "google-second-factor", "CONDITIONAL")]:
+            (None, "google-level-1", "CONDITIONAL"), (None, "google-level-2", "CONDITIONAL")] or (
+            None, "google-second-factor", "CONDITIONAL") not in steps["google-level-1"]:
         fail(f"uye: {provider['alias']} must not skip the second factor")
+
+# After a password and after Google; an execution belongs to one flow, so there are two copies.
+second = [json.dumps([item for key in ("authenticationFlows", "authenticatorConfig") for item in realms["uye"][key]
+                      if item["alias"].startswith(prefix)]).replace("google-level", "level")
+          for prefix in ("level-2", "google-level-2")]
+if second[0] != second[1]:
+    fail("uye: level 2 differs between browser-levels and google-post-login")
+if realms["uye"]["browserFlow"] != "browser-levels" or steps["browser-levels-forms"][-1] != (None, "level-2", "CONDITIONAL"):
+    fail("uye: level 2 must be the last part of the browser flow")
+for client in realms["uye"]["clients"]:
+    if client["clientId"] == "uyepress" and client["attributes"].get("minimum.acr.value") != "2":
+        fail("uye: uyepress needs level 2")
 
 if "smtpServer" in realms["master"] or realms["master"]["resetPasswordAllowed"] or realms["master"]["verifyEmail"]:
     fail("master must not depend on mail")

@@ -1,9 +1,10 @@
 /* Which theme appears where, in the realms exactly as they are released. */
 import { expect, test } from '@playwright/test';
-import { address, createUser, INVITED, KEYCLOAK, mail, PASSWORD } from './keycloak.ts';
+import { address, App, createUser, INVITED, KEYCLOAK, mail, PASSWORD } from './keycloak.ts';
 import { authorize, SIZES, Visitor } from './visitor.ts';
 
 const LEXIKON = { redirect_uri: 'https://lexikon.uye.rocks/auth/callback' };
+const UYEPRESS = { redirect_uri: 'https://press.uye.rocks/auth/callback', acr_values: '2' };
 const GRAFANA = { redirect_uri: 'https://grafana.uye.rocks/login/generic_oauth' };
 // The markup of the account pages is Keycloak's; only the colours are ours.
 const COLOURS = ['color-contrast'];
@@ -24,6 +25,53 @@ test('Lexikon has its own page, without registration, Google and Turnstile', asy
   await expect(page.locator('.cf-turnstile')).toHaveCount(0);
   const source = await (await page.request.get(authorize('uye', 'lexikon', LEXIKON))).text();
   expect(source, 'nothing internal in the page source').not.toMatch(/uye-gate|"authSessionId"/);
+});
+
+test('uyepress asks for a second factor, also after a login to Lexikon', async ({ context }) => {
+  const visitor = await Visitor.arrive(context, 'uyepress');
+  const { page } = visitor;
+  const app = new App('0123456789abcdef0123');
+  const email = address('press');
+  await createUser('uye', email, PASSWORD, '0123456789abcdef0123');
+  /** Confirm the code and leave for the site, which this browser cannot reach. */
+  const confirm = async ({ redirect_uri: site }: { redirect_uri: string }) => {
+    const login = page.waitForRequest((request) => request.url().startsWith(`${site}?`));
+    await visitor.press('Confirm');
+    expect(new URL((await login).url()).searchParams.has('code')).toBe(true);
+    await page.waitForURL(/^chrome-error:/);
+  };
+
+  await visitor.signIn('uye', 'lexikon', LEXIKON);
+  await visitor.fill('Email', email);
+  await visitor.fill('Password', PASSWORD);
+  await visitor.press('Log in');
+  await visitor.fill('Code from the app', await app.code());
+  await confirm(LEXIKON);
+
+  await visitor.signIn('uye', 'uyepress', UYEPRESS);
+  await visitor.see('Second step', 'released-code');
+  await expect(page.getByText(email)).toBeVisible();
+  await expect(page.getByLabel('Password')).toHaveCount(0);
+  await visitor.fill('Code from the app', await app.code());
+  await confirm(UYEPRESS);
+});
+
+test('uyepress refuses an account without a second factor and says why', async ({ context }) => {
+  const visitor = await Visitor.arrive(context, 'uyepress');
+  const { page } = visitor;
+  const email = address('press-password');
+  await createUser('uye', email, PASSWORD);
+  await visitor.signIn('uye', 'uyepress', UYEPRESS);
+  await visitor.see('Admin sign-in', 'released-login');
+  await visitor.fill('Email', email);
+  await visitor.fill('Password', PASSWORD);
+  await visitor.press('Sign in');
+  await visitor.see('That did not work', 'released-no-factor');
+  await expect(page.getByText('This site needs a passkey or an authenticator app.')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Back to uyepress' })).toHaveAttribute(
+    'href',
+    'https://press.uye.rocks/',
+  );
 });
 
 test('uye-internal uses the theme uye and asks for a username', async ({ context }) => {

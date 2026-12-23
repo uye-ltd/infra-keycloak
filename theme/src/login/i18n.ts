@@ -65,7 +65,12 @@ export const { useI18n } = i18nBuilder
       device: 'Device',
       otherMethod: 'Another method',
       noPhone: 'No phone?',
-      noPhoneText: 'A passkey or a recovery code will do.',
+      noPhoneText: {
+        uye: 'A passkey or a recovery code will do.',
+        lexikon: 'A passkey or a recovery code will do.',
+        // Its sign-in does not take recovery codes, a password reset does.
+        uyepress: 'Another method that you set up will do.',
+      },
       chooseTitle: 'Choose a method',
       chooseTab: 'Methods',
       recoveryLead: 'Enter code number {0} from the list you saved.',

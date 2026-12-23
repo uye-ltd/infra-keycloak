@@ -46,13 +46,30 @@ export async function admin<T = unknown>(method: string, path: string, body?: un
 /** An address that no earlier run used. */
 export const address = (name: string) => `${name}-${randomBytes(4).toString('hex')}@example.com`;
 
-export async function createUser(realm: Realm, email: string, password?: string): Promise<string> {
+/** `key`: the secret of an authenticator app that is set up already, see App. */
+export async function createUser(
+  realm: Realm,
+  email: string,
+  password?: string,
+  key?: string,
+): Promise<string> {
+  const credentials: object[] = password
+    ? [{ type: 'password', value: password, temporary: false }]
+    : [];
+  if (key) {
+    const app = { subType: 'totp', digits: 6, period: 30, algorithm: 'HmacSHA1' };
+    credentials.push({
+      type: 'otp',
+      secretData: JSON.stringify({ value: key }),
+      credentialData: JSON.stringify(app),
+    });
+  }
   await admin('POST', `${realm}/users`, {
     username: email,
     email,
     emailVerified: password !== undefined,
     enabled: true,
-    ...(password && { credentials: [{ type: 'password', value: password, temporary: false }] }),
+    credentials,
   });
   const users = await admin<{ id: string }[]>(
     'GET',

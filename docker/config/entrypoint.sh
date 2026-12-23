@@ -58,7 +58,7 @@ optional_pair() {
 # What stays off in uye until its keys exist. Runs before the first change, so a server with open
 # registration that loses the keys keeps its last configuration, which is the protected one.
 optional_features() {
-  unset RESET_FIRST_STEP GOOGLE_ENABLED
+  unset RESET_FIRST_STEP GOOGLE_ENABLED UYEPRESS_ENABLED
   if optional_pair TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY; then
     export RESET_FIRST_STEP=uye-reset-turnstile
     log 'Turnstile: on'
@@ -72,6 +72,14 @@ optional_features() {
     log 'Google: on'
   else
     log 'Google: off, no keys'
+  fi
+  if [ -n "${UYEPRESS_CLIENT_SECRET:-}" ]; then
+    require_secret UYEPRESS_CLIENT_SECRET
+    export UYEPRESS_ENABLED=true
+    log 'uyepress: on'
+  else
+    unset UYEPRESS_CLIENT_SECRET
+    log 'uyepress: off, no secret'
   fi
 }
 

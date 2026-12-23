@@ -40,6 +40,8 @@ attributes:
   adminEventsExpiration: "2592000"
   # keycloak-config-cli skips userProfile without it.
   userProfileEnabled: "true"
+  # The claim `acr` of a token is the level its login reached; see README, Levels.
+  acr.loa.map: '{"1":"1","2":"2"}'
 
 bruteForceProtected: true
 permanentLockout: false
@@ -105,13 +107,144 @@ eventsListeners: [jboss-logging]
 adminEventsEnabled: true
 adminEventsDetailsEnabled: true
 
-# The built-in browser flow already offers passkeys and asks for TOTP when the user set it up.
+browserFlow: browser-levels
 # The reset flow is the same as in the other realms except for Turnstile; tests/lint_realms.py
 # compares them.
 resetCredentialsFlow: reset-credentials-mfa
 registrationFlow: registration-turnstile
 
 authenticationFlows:
+  # Level 1 is what the built-in browser flow does. Level 2 runs only when the client wants it, as
+  # uyepress does, also in a session that another site opened at level 1. Whoever has no second factor
+  # is refused: a setup here would give the site to whoever has the password.
+  # Level 2 stays last. Keycloak takes the level of a credential from its last place in this flow, and
+  # the account pages ask for that level before they add or remove one.
+  - alias: browser-levels
+    description: The session, or the levels the client wants
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: auth-cookie
+        requirement: ALTERNATIVE
+        priority: 10
+      - flowAlias: browser-levels-forms
+        authenticatorFlow: true
+        requirement: ALTERNATIVE
+        priority: 20
+  - alias: browser-levels-forms
+    description: Level 1, then level 2
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - flowAlias: level-1
+        authenticatorFlow: true
+        requirement: CONDITIONAL
+        priority: 10
+      - flowAlias: level-2
+        authenticatorFlow: true
+        requirement: CONDITIONAL
+        priority: 20
+  - alias: level-1
+    description: Passkey, or password and TOTP when the user set it up
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-level-of-authentication
+        authenticatorConfig: level-1
+        requirement: REQUIRED
+        priority: 10
+      - authenticator: auth-username-password-form
+        requirement: REQUIRED
+        priority: 20
+      - flowAlias: level-1-totp
+        authenticatorFlow: true
+        requirement: CONDITIONAL
+        priority: 30
+  - alias: level-1-totp
+    description: TOTP, unless a passkey was used
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-user-configured
+        requirement: REQUIRED
+        priority: 10
+      - authenticator: conditional-credential
+        authenticatorConfig: level-1-no-passkey
+        requirement: REQUIRED
+        priority: 20
+      - authenticator: auth-otp-form
+        requirement: REQUIRED
+        priority: 30
+  - alias: level-2
+    description: A second factor in this login
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-level-of-authentication
+        authenticatorConfig: level-2
+        requirement: REQUIRED
+        priority: 10
+      # A flow with nothing but conditions fails when they do not apply.
+      - authenticator: allow-access-authenticator
+        requirement: REQUIRED
+        priority: 20
+      - flowAlias: level-2-factor
+        authenticatorFlow: true
+        requirement: CONDITIONAL
+        priority: 30
+  - alias: level-2-factor
+    description: Runs unless level 1 had one already
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-credential
+        authenticatorConfig: level-2-password-only
+        requirement: REQUIRED
+        priority: 10
+      - flowAlias: level-2-challenge
+        authenticatorFlow: true
+        requirement: CONDITIONAL
+        priority: 20
+      - flowAlias: level-2-refuse
+        authenticatorFlow: true
+        requirement: CONDITIONAL
+        priority: 30
+  - alias: level-2-challenge
+    description: Ask for a second factor the account already has
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-user-configured
+        requirement: REQUIRED
+        priority: 10
+      - authenticator: auth-otp-form
+        requirement: ALTERNATIVE
+        priority: 20
+      - authenticator: webauthn-authenticator-passwordless
+        requirement: ALTERNATIVE
+        priority: 30
+  - alias: level-2-refuse
+    description: The account has no second factor and gets no setup here
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-sub-flow-executed
+        authenticatorConfig: level-2-not-challenged
+        requirement: REQUIRED
+        priority: 10
+      - authenticator: deny-access-authenticator
+        authenticatorConfig: level-2-no-factor
+        requirement: REQUIRED
+        priority: 20
+
   # The link in the email replaces the password only, never the second factor: an account that has
   # one must present it before the new password. The built-in flow would reset TOTP by email too.
   # force-login: the reset itself opens no session, so the normal login with its rules follows.
@@ -229,21 +362,40 @@ authenticationFlows:
         requirement: ALTERNATIVE
         priority: 20
 
-  # After every login with Google. Google replaces the password and nothing more.
+  # After every login with Google. Google replaces the password and nothing more, so the levels are
+  # the same as in browser-levels.
   - alias: google-post-login
-    description: Ask for TOTP when the user set it up, as after a password
+    description: Level 1, then level 2
     providerId: basic-flow
     topLevel: true
     builtIn: false
     authenticationExecutions:
-      # A flow with nothing but a condition fails when the condition does not apply.
-      - authenticator: allow-access-authenticator
-        requirement: REQUIRED
+      - flowAlias: google-level-1
+        authenticatorFlow: true
+        requirement: CONDITIONAL
         priority: 10
-      - flowAlias: google-second-factor
+      - flowAlias: google-level-2
         authenticatorFlow: true
         requirement: CONDITIONAL
         priority: 20
+  - alias: google-level-1
+    description: Ask for TOTP when the user set it up, as after a password
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-level-of-authentication
+        authenticatorConfig: google-level-1
+        requirement: REQUIRED
+        priority: 10
+      # A flow with nothing but conditions fails when they do not apply.
+      - authenticator: allow-access-authenticator
+        requirement: REQUIRED
+        priority: 20
+      - flowAlias: google-second-factor
+        authenticatorFlow: true
+        requirement: CONDITIONAL
+        priority: 30
   - alias: google-second-factor
     description: TOTP
     providerId: basic-flow
@@ -256,8 +408,110 @@ authenticationFlows:
       - authenticator: auth-otp-form
         requirement: REQUIRED
         priority: 20
+  - alias: google-level-2
+    description: A second factor in this login
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-level-of-authentication
+        authenticatorConfig: google-level-2
+        requirement: REQUIRED
+        priority: 10
+      - authenticator: allow-access-authenticator
+        requirement: REQUIRED
+        priority: 20
+      - flowAlias: google-level-2-factor
+        authenticatorFlow: true
+        requirement: CONDITIONAL
+        priority: 30
+  - alias: google-level-2-factor
+    description: Runs unless level 1 had one already
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-credential
+        authenticatorConfig: google-level-2-password-only
+        requirement: REQUIRED
+        priority: 10
+      - flowAlias: google-level-2-challenge
+        authenticatorFlow: true
+        requirement: CONDITIONAL
+        priority: 20
+      - flowAlias: google-level-2-refuse
+        authenticatorFlow: true
+        requirement: CONDITIONAL
+        priority: 30
+  - alias: google-level-2-challenge
+    description: Ask for a second factor the account already has
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-user-configured
+        requirement: REQUIRED
+        priority: 10
+      - authenticator: auth-otp-form
+        requirement: ALTERNATIVE
+        priority: 20
+      - authenticator: webauthn-authenticator-passwordless
+        requirement: ALTERNATIVE
+        priority: 30
+  - alias: google-level-2-refuse
+    description: The account has no second factor and gets no setup here
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-sub-flow-executed
+        authenticatorConfig: google-level-2-not-challenged
+        requirement: REQUIRED
+        priority: 10
+      - authenticator: deny-access-authenticator
+        authenticatorConfig: google-level-2-no-factor
+        requirement: REQUIRED
+        priority: 20
 
 authenticatorConfig:
+  - alias: level-1
+    config: &level_1
+      loa-condition-level: "1"
+      loa-max-age: "2592000" # as long as the session
+  - alias: level-1-no-passkey
+    config:
+      credentials: webauthn-passwordless
+      included: "false"
+  # Only for the login that asks: the next login of uyepress asks for the second factor again.
+  - alias: level-2
+    config: &level_2
+      loa-condition-level: "2"
+      loa-max-age: "0"
+  - alias: level-2-password-only
+    config: &password_only
+      credentials: webauthn-passwordless##otp
+      included: "false"
+  - alias: level-2-not-challenged
+    config:
+      flow_to_check: level-2-challenge
+      check_result: not-executed
+  - alias: level-2-no-factor
+    config: &no_factor
+      denyErrorMessage: >-
+        This site needs a passkey or an authenticator app. Add one at auth.uye.rocks/realms/uye/account,
+        then ask the administrator for access.
+  - alias: google-level-1
+    config: *level_1
+  - alias: google-level-2
+    config: *level_2
+  - alias: google-level-2-password-only
+    config: *password_only
+  - alias: google-level-2-not-challenged
+    config:
+      flow_to_check: google-level-2-challenge
+      check_result: not-executed
+  - alias: google-level-2-no-factor
+    config: *no_factor
   - alias: reset-mfa-email
     config:
       force-login: "true"
@@ -383,6 +637,57 @@ clients:
           access.token.claim: "true"
           userinfo.token.claim: "false"
           introspection.token.claim: "true"
+  # The admin area of uyepress, also behind uye-gate. Disabled until the job has its secret.
+  - clientId: uyepress
+    name: uyepress
+    enabled: $(env:UYEPRESS_ENABLED:-false)
+    protocol: openid-connect
+    publicClient: false
+    clientAuthenticatorType: client-secret
+    secret: $(env:UYEPRESS_CLIENT_SECRET:-unset)
+    standardFlowEnabled: true
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    fullScopeAllowed: false
+    rootUrl: https://press.uye.rocks
+    baseUrl: /
+    redirectUris: [https://press.uye.rocks/auth/callback]
+    webOrigins: []
+    frontchannelLogout: false
+    attributes:
+      login_theme: $(env:LOGIN_THEME:-uyepress)
+      # Whatever the login URL says, a login of this client needs level 2. A registration does not, so
+      # the gate and the backend look at `acr` as well.
+      minimum.acr.value: "2"
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: https://press.uye.rocks/
+      backchannel.logout.url: http://uye-gate:8000/internal/backchannel-logout
+      backchannel.logout.session.required: "true"
+    defaultClientScopes: [basic, acr, email]
+    optionalClientScopes: []
+    protocolMappers:
+      - name: uyepress-api-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        config:
+          included.custom.audience: uyepress-api
+          id.token.claim: "false"
+          access.token.claim: "true"
+          introspection.token.claim: "true"
+      # The claim "roles" is ["admin"], or absent.
+      - name: uyepress-roles
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-client-role-mapper
+        config:
+          usermodel.clientRoleMapping.clientId: uyepress
+          claim.name: roles
+          jsonType.label: String
+          multivalued: "true"
+          id.token.claim: "false"
+          access.token.claim: "true"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
   - clientId: admin-cli
     directAccessGrantsEnabled: false
 
@@ -391,3 +696,6 @@ roles:
     lexikon:
       - name: access
         description: May use Lexikon; granted by hand
+    uyepress:
+      - name: admin
+        description: May use the admin area; granted by hand, only to an account with a second factor
