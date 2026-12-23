@@ -11,6 +11,10 @@ test('prepare the realms', async () => {
         publicClient: true,
         baseUrl: SITE,
         redirectUris: [SITE],
-        attributes: { login_theme: theme, 'post.logout.redirect.uris': SITE },
+        attributes: {
+          login_theme: theme,
+          'post.logout.redirect.uris': SITE,
+          ...(theme === 'lexikon' && { email_theme: theme }),
+        },
       });
 });
