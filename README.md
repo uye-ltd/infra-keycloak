@@ -290,7 +290,8 @@ Registration is off, so people come in through `invite`. On the server run `play
 - Keycloak sends one mail with a link that works once within 3 days. It verifies the address and asks for a password, then shows a link to Lexikon. It opens no session.
 - `invite` never sets a password and never marks an address as verified. Only opening the link does that.
 - Someone who can already log in, with a password, a passkey or Google, gets only the role and keeps everything.
-- **An account whose address was never verified is deleted and created again.** Nobody could log in to it yet, and anybody could have registered it, so no password, second factor or linked identity in it is trusted. Roles given to it by hand are lost.
+- **An account whose address was never verified is deleted and created again.** Nobody could log in to it yet, and anybody could have registered it, so no password, second factor or linked identity in it is trusted. Roles given to it by hand are lost. Users cannot lose the verified state themselves, because they cannot change their address, not even through Google; `tests/checks.py` checks that.
+- **An administrator can.** Whoever switches "Email verified" off by hand and then invites the person deletes the account with its passkeys and its ID, by which Lexikon knows the person. Switch it on again first.
 - So repeat the command to send the mail again. The older link then stops working.
 - A disabled user is refused and stays disabled.
 - If the mail cannot be handed to the relay, the command fails after granting the role. Repeat it.

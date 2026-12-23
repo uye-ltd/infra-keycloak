@@ -72,6 +72,7 @@ test('the account pages are in the style of UYE', async ({ context }) => {
   await visitor.fill('Password', PASSWORD);
   await visitor.press('Sign in');
   await expect(page.getByLabel(/Email/)).toHaveValue(email);
+  await expect(page.getByLabel(/Email/)).not.toBeEditable();
   await expect(page.locator('body')).toHaveCSS('font-family', /IBM Plex Sans Latin/);
   await expect(page.getByLabel(/First|Last/)).toHaveCount(0);
   await visitor.look('account-profile', ['dark'], COLOURS);

@@ -92,6 +92,7 @@ check mfa
 check password-grant
 check registration
 check uye-login
+check own-address
 check lexikon-client
 check verify-email
 check reset

@@ -307,7 +307,7 @@ Then check: `infra-keycloak` is `ok`, not `user sync failed`; `/admin/` still sh
 
 ## Stage 4C: Turnstile, registration, consent and Google
 
-Status: pull requests open: [infra-ansible#26](https://github.com/uye-ltd/infra-ansible/pull/26) and the infra-keycloak pull request with this entry. Registration stays off. The keys of Cloudflare and Google do not exist yet; without them the release changes nothing that users see.
+Status: [infra-ansible#26](https://github.com/uye-ltd/infra-ansible/pull/26) is merged, the infra-keycloak pull request with this entry is open. Registration stays off. The keys of Cloudflare and Google do not exist yet; without them the release changes nothing that users see.
 
 ### What was added
 
@@ -339,7 +339,7 @@ Status: pull requests open: [infra-ansible#26](https://github.com/uye-ltd/infra-
 
 - **Both steps are always in the flows, and only the first step of the reset flow changes with the keys.** A step that lets everybody through without a key would be a protection that can disappear without a trace.
 - **The secret key is a setting of the steps, not of the server.** README, "Turnstile", has the reasons.
-- **`invite` deletes an account that was never verified** instead of removing its password, codes, passkeys and linked accounts one by one. Such an account has no confirmed owner and nothing to lose, and a kind of credential that a later Keycloak adds is covered too.
+- **`invite` deletes an account that was never verified** instead of removing its password, codes, passkeys and linked accounts one by one. Such an account has no confirmed owner and nothing to lose, and a kind of credential that a later Keycloak adds is covered too. It relies on users never losing the verified state themselves: `editUsernameAllowed: false` and `syncMode: IMPORT` see to that, and the check `own-address` fails if a way opens.
 - `trustEmail: false`: a new user who comes with Google confirms the address by mail once. Google itself says that it is the authority only for its own domains.
 - A user with TOTP is asked for the code also after a login with Google. Without TOTP nothing is asked.
 - The password is asked after the mail, Keycloak's default. The mockup has it on the registration page; that is one line, README, "What a new user does".

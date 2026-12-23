@@ -195,7 +195,8 @@ def manual_survives():
 
 def drift():
     """Weaken declared settings by hand; the next apply must put them back."""
-    config("PUT", "uye", {"registrationAllowed": True, "accessTokenLifespan": 999, "emailTheme": "keycloak"})
+    config("PUT", "uye", {"registrationAllowed": True, "editUsernameAllowed": True, "accessTokenLifespan": 999,
+                          "emailTheme": "keycloak"})
     config("PUT", INTERNAL_REALM, {"browserFlow": "browser", "resetCredentialsFlow": "reset credentials",
                                    "verifyEmail": False})
     config("PUT", "uye", {"smtpServer": {"host": "evil.example", "from": "x@evil.example"}})
@@ -624,6 +625,44 @@ def uye_login():
             raise AssertionError(f"password {reason} was accepted")
 
 
+def settled(name):
+    """The account still has this username and this verified address."""
+    user = config.user_id("uye", name) and config("GET", f"uye/users/{config.user_id('uye', name)}")
+    return bool(user) and user.get("email") == name and user["emailVerified"]
+
+
+def own_address():
+    """`invite` deletes an account whose address is not verified, because nobody has ever logged in to it. So whoever
+    has logged in must have no way back into that state. google_closed() has the ways through Google."""
+    name, other = "settled@example.com", "elsewhere@example.com"
+    create_user("uye", name)
+    token = account_login("uye").password(name, PASSWORD).redeem("uye", "account-console", "")[1]["access_token"]
+
+    def account(method, query="", body=None):
+        return http_request(method, f"{PUBLIC}/realms/uye/account/{query}", {
+            "Authorization": "Bearer " + token, "Accept": "application/json", "Content-Type": "application/json"},
+            None if body is None else json.dumps(body))
+    profile = json.loads(account("GET", "?userProfileMetadata=true")[2])
+    fields = {a["name"]: a["readOnly"] for a in profile.pop("userProfileMetadata")["attributes"]}
+    expect(fields["username"] and fields["email"], "own address: the account pages show it as read-only")
+    expect(account("POST", body=profile)[0] == 204, "own address: the account API accepts an unchanged profile")
+    for change in ({"email": other}, {"username": other}, {"email": other, "username": other}, {"email": ""},
+                   {"emailVerified": False}, {"attributes": {"email": [other], "emailVerified": ["false"]}}):
+        status = account("POST", body={**profile, **change})[0]
+        if status not in (204, 400) or not settled(name):
+            raise AssertionError(f"own address: changed by POST {change}, status {status}")
+    print("  ok: own address: the account API does not change it or its state")
+    # Every action the realm knows, so one that a newer Keycloak adds or switches on is tried too.
+    actions = [action["alias"] for action in config("GET", "uye/authentication/required-actions")]
+    for action in actions:
+        browser = account_login("uye", kc_action=action).password(name, PASSWORD)
+        for form in list(browser.forms)[:1]:
+            browser.submit(form, email=other, username=other, emailVerified="false")
+        if not settled(name) or mails(other):
+            raise AssertionError(f"own address: changed by kc_action={action}, or a mail went to the new one")
+    expect({"UPDATE_PROFILE", "UPDATE_EMAIL"} <= set(actions), "own address: no action on the login pages changes it either")
+
+
 def lexikon_client():
     """What uye-gate and the Lexikon backend rely on. The gate's own tests cover its login and logout."""
     def login():
@@ -792,7 +831,10 @@ def google_login(address, browser=None, **identity):
     """Press the button and log in at Google, which returns to Keycloak with a code; see tests/outside.py."""
     browser = browser or account_login("uye")
     path = re.search(r'href="([^"]*/broker/google/login[^"]*)"', browser.text).group(1).replace("&amp;", "&")
-    browser.open(PUBLIC + path if path.startswith("/") else path)
+    return at_google(browser.open(PUBLIC + path if path.startswith("/") else path), address, **identity)
+
+
+def at_google(browser, address, **identity):
     query = {k: v[0] for k, v in parse_qs(urlsplit(browser.url).query).items()}
     if not browser.url.startswith("https://accounts.google.com/") or query["code_challenge_method"] != "S256" or (
             query["redirect_uri"] != f"{PUBLIC}/realms/uye/broker/google/endpoint" or query["scope"] != "openid email"):
@@ -834,12 +876,19 @@ def google_closed():
     expect(browser.code and [(i["identityProvider"], i["userId"]) for i in identities(name)] == [("google", f"google-{name}")],
            "google: after the link in the mail the first browser links the account and logs in")
     expect(google_login(name).code, "google: then Google logs in")
-    expect(google_login(name, email="moved@example.com").code and not config.user_id("uye", "moved@example.com"),
-           "google: the link stays when the address at Google changes")
+    expect(google_login(name, email="moved@example.com", email_verified=False).code and settled(name),
+           "google: another address at Google changes neither the link nor the address of the account")
     expect(account_login("uye").password(name, PASSWORD).code, "google: the password still works")
     status, _, _ = http_request("GET", f"{PUBLIC}/realms/uye/broker/google/token")
     expect(status >= 400 and not config("GET", "uye/identity-provider/instances/google")["storeToken"],
            "google: no token of Google is stored")
+
+    name = "connects@example.com"
+    create_user("uye", name)
+    browser = account_login("uye", kc_action="idp_link:google").password(name, PASSWORD)
+    at_google(browser.submit(None), name, email="another@example.com", email_verified=False)
+    expect(browser.code and identities(name) and settled(name),
+           "google: a user who links a Google account with another address keeps the own one")
 
     name = "second@example.com"
     user = create_user("uye", name)

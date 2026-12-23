@@ -213,6 +213,7 @@ cmd_invite() {
   [ "$(jq .enabled <<< "$user")" != false ] || die 'uye: the user is disabled, left unchanged'
   # Nobody could log in to an account before its address was verified, and anybody could have
   # registered it. So nothing it has is trusted: not a password, a second factor or a linked identity.
+  # Users cannot get back into that state themselves; see editUsernameAllowed in the realm file.
   if [ "$(jq .emailVerified <<< "$user")" = false ]; then
     api DELETE "uye/users/$(jq -er .id <<< "$user")"
     log 'uye: removed the account with this address, which was never verified'

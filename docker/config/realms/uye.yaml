@@ -8,6 +8,8 @@ registrationAllowed: false
 registrationEmailAsUsername: true
 loginWithEmailAllowed: true
 duplicateEmailsAllowed: false
+# The address belongs to the account for good. `true` would let users change it and so lose the
+# verified state, and `invite` deletes accounts that do not have it; tests/checks.py, own_address.
 editUsernameAllowed: false
 verifyEmail: true
 resetPasswordAllowed: true # resetCredentialsFlow below keeps the second factor
@@ -318,6 +320,7 @@ identityProviders:
       disableUserInfo: "true"
       pkceEnabled: "true"
       pkceMethod: S256
+      # FORCE would take over a changed address and the verified state; see editUsernameAllowed.
       syncMode: IMPORT
 
 clients:
