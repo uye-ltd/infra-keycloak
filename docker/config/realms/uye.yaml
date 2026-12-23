@@ -607,6 +607,8 @@ clients:
     frontchannelLogout: false
     attributes:
       login_theme: $(env:LOGIN_THEME:-lexikon)
+      # Read by providers/turnstile, not by Keycloak itself.
+      email_theme: lexikon
       pkce.code.challenge.method: S256
       post.logout.redirect.uris: https://lexikon.uye.rocks/
       # Inside auth-net. One address serves every site: the gate finds the site by the audience.

@@ -194,15 +194,15 @@ A refusal counts as a failed login. Ten of them, or two within a second, lock th
 
 ## Themes
 
-[Keycloakify](https://docs.keycloakify.dev) builds one jar from `theme/`. It holds the login themes `uye`, `lexikon` and `uyepress`, and the account and mail themes `uye`.
+[Keycloakify](https://docs.keycloakify.dev) builds one jar from `theme/`. It holds the login themes `uye`, `lexikon` and `uyepress`, the account theme `uye` and the mail themes `uye` and `lexikon`.
 
 | | Login pages | Account pages | Mail |
 |---|---|---|---|
-| `uye` | `uye`; the clients `lexikon` and `uyepress` have their own | `uye` | `uye` |
+| `uye` | `uye`; the clients `lexikon` and `uyepress` have their own | `uye` | `uye`; `lexikon` for a login to Lexikon and for its invitations |
 | `uye-internal` | `uye` | `uye` | `uye` |
 | `master` | Keycloak's own | Keycloak's own | none |
 
-`master` stays on the standard theme, so the way in for the administrator does not depend on our code. A client gets a theme with the attribute `login_theme`.
+`master` stays on the standard theme, so the way in for the administrator does not depend on our code. A client gets a login theme with the attribute `login_theme` and a mail theme with `email_theme`. Keycloak has no such setting for mails, so `ClientMailTheme` in `providers/turnstile` reads the second one. The sender is the same for all mails, because it belongs to the realm.
 
 | Page | Where it appears |
 |---|---|
@@ -270,7 +270,7 @@ With Google: the account, the consent on a page of its own, then the same mail. 
 
 ### Turnstile
 
-`providers/turnstile/` is a small Java module with two steps for Turnstile, the two steps for Google, and the messages. The image build compiles and tests it against the Keycloak of the image. Nothing is packed into the jar.
+`providers/turnstile/` is a small Java module with two steps for Turnstile, two steps for Google, their messages and the choice of the mail theme. The image build compiles and tests it against the Keycloak of the image. Nothing is packed into the jar.
 
 - A request is refused unless Cloudflare answers `200` with `success`, our hostname and the name of the page (`register`, `reset`) within 5 seconds. The log has `Turnstile refused: <page>: <reason>` without the address, the token or the key; the event has the error `turnstile_failed`.
 - The reset checks Turnstile before it looks for the user, so the answer is the same for every address.
