@@ -1,0 +1,7 @@
+# Written by Keycloakify, by pnpm or taken from another project.
+src/kc.gen.tsx
+pnpm-lock.yaml
+public/
+dist/
+dist_keycloak/
+static/

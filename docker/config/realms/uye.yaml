@@ -29,10 +29,13 @@ smtpServer:
   ssl: "false"
   starttls: "false"
 # Links in verification and reset mails. Longer than the default 5 minutes: mail can be delayed.
+# The page "Check your mail" (theme/src/login/i18n.ts, mailOpen) names the 30 minutes.
 actionTokenGeneratedByUserLifespan: 1800
 
 attributes:
   adminEventsExpiration: "2592000"
+  # keycloak-config-cli skips userProfile without it.
+  userProfileEnabled: "true"
 
 bruteForceProtected: true
 permanentLockout: false
@@ -59,9 +62,38 @@ webAuthnPolicyPasswordlessResidentKey: required
 webAuthnPolicyPasswordlessUserVerificationRequirement: required
 webAuthnPolicyPasswordlessPasskeysEnabled: true
 
-internationalizationEnabled: true
-supportedLocales: [ru, en]
-defaultLocale: ru
+internationalizationEnabled: false
+supportedLocales: [en]
+defaultLocale: en
+
+# Themes from theme/. LOGIN_THEME is for tests, which need the plain HTML forms of keycloak.v2.
+loginTheme: $(env:LOGIN_THEME:-uye)
+emailTheme: uye
+accountTheme: uye
+
+# Only the email. Without firstName and lastName in the profile Keycloak never asks for a name.
+userProfile:
+  attributes:
+    - name: username
+      displayName: ${username}
+      multivalued: false
+      permissions: {view: [admin, user], edit: [admin, user]}
+      validations:
+        length: {min: 3, max: 255}
+        username-prohibited-characters: {}
+        up-username-not-idn-homograph: {}
+    - name: email
+      displayName: ${email}
+      multivalued: false
+      required: {roles: [user]}
+      permissions: {view: [admin, user], edit: [admin, user]}
+      validations:
+        email: {}
+        length: {max: 255}
+  groups:
+    - name: user-metadata
+      displayHeader: User metadata
+      displayDescription: Attributes, which refer to user metadata
 
 eventsEnabled: true
 eventsExpiration: 2592000
@@ -156,6 +188,7 @@ clients:
     webOrigins: []
     frontchannelLogout: false
     attributes:
+      login_theme: $(env:LOGIN_THEME:-lexikon)
       pkce.code.challenge.method: S256
       post.logout.redirect.uris: https://lexikon.uye.rocks/
       # Inside auth-net. One address serves every site: the gate finds the site by the audience.

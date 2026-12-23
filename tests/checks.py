@@ -89,7 +89,21 @@ def settings():
         expect(realm["eventsEnabled"] and realm["adminEventsEnabled"] and realm["eventsExpiration"] == 2592000
                and realm["attributes"]["adminEventsExpiration"] == "2592000"
                and realm["eventsListeners"] == ["jboss-logging"], f"{name}: events kept 30 days and logged")
-        expect(set(realm["supportedLocales"]) == {"ru", "en"}, f"{name}: ru and en")
+        expect(not realm["internationalizationEnabled"] and set(realm["supportedLocales"]) == {"en"}
+               and realm["defaultLocale"] == "en", f"{name}: English only")
+    forms = os.environ.get("LOGIN_THEME")  # lib.sh puts the pages back on plain HTML forms
+    for realm in (uye, internal):
+        expect((realm["loginTheme"], realm["emailTheme"], realm["accountTheme"]) == (forms or "uye", "uye", "uye"),
+               f"{realm['realm']}: login, mail and account themes")
+    expect(not {"loginTheme", "emailTheme", "accountTheme"} & {k for k, v in master.items() if v},
+           "master: only standard themes")
+    lexikon = config("GET", "uye/clients?clientId=lexikon")[0]
+    expect(lexikon["attributes"]["login_theme"] == (forms or "lexikon"), "uye: Lexikon has its own login theme")
+    attributes = {realm: {a["name"]: a for a in config("GET", f"{realm}/users/profile")["attributes"]}
+                  for realm in ("uye", INTERNAL_REALM)}
+    expect(set(attributes["uye"]) == {"username", "email"}, "uye: the profile has no names")
+    expect(all("required" not in attributes[INTERNAL_REALM][name] for name in ("firstName", "lastName")),
+           f"{INTERNAL_REALM}: names are optional")
 
 
 # --- state ---------------------------------------------------------------------------------
@@ -151,7 +165,7 @@ def assign_client_role(realm, username, client_id, role):
 def create_user(realm, username, **extra):
     config("POST", f"{realm}/users", {
         "username": username, "email": username if "@" in username else f"{username}@example.com",
-        "emailVerified": True, "enabled": True, "firstName": "Test", "lastName": "User",
+        "emailVerified": True, "enabled": True,
         "credentials": [{"type": "password", "value": PASSWORD, "temporary": False}], **extra})
     return config.user_id(realm, username)
 
@@ -181,7 +195,7 @@ def manual_survives():
 
 def drift():
     """Weaken declared settings by hand; the next apply must put them back."""
-    config("PUT", "uye", {"registrationAllowed": True, "accessTokenLifespan": 999})
+    config("PUT", "uye", {"registrationAllowed": True, "accessTokenLifespan": 999, "emailTheme": "keycloak"})
     config("PUT", INTERNAL_REALM, {"browserFlow": "browser", "resetCredentialsFlow": "reset credentials",
                                    "verifyEmail": False})
     config("PUT", "uye", {"smtpServer": {"host": "evil.example", "from": "x@evil.example"}})
@@ -189,12 +203,12 @@ def drift():
     client["redirectUris"] = ["https://evil.example/*"]
     config("PUT", f"{INTERNAL_REALM}/clients/{client['id']}", client)
     client = config("GET", "uye/clients?clientId=lexikon")[0]
-    client["attributes"]["backchannel.logout.url"] = "https://evil.example/"
+    client["attributes"].update({"backchannel.logout.url": "https://evil.example/", "login_theme": "base"})
     config("PUT", f"uye/clients/{client['id']}", {**client, "fullScopeAllowed": True})
     flow = config("GET", f"{INTERNAL_REALM}/authentication/flows/browser-mfa/executions")
     otp = next(e for e in flow if e.get("providerId") == "auth-otp-form" and e["requirement"] == "REQUIRED")
     config("PUT", f"{INTERNAL_REALM}/authentication/flows/browser-mfa/executions", {**otp, "requirement": "DISABLED"})
-    print("  registration, token lifetime, login and reset flows, mail server, clients and MFA step changed by hand")
+    print("  registration, token lifetime, login and reset flows, themes, mail server, clients and MFA step changed by hand")
 
 
 # --- logins --------------------------------------------------------------------------------
@@ -204,7 +218,10 @@ def grafana_login():
 
 
 def finish_setup(browser):
-    """Walk through every required action until login completes; returns what was set up."""
+    """Walk through every required action until login completes; returns what was set up.
+
+    Only master keeps the profile of Keycloak, which asks for a name.
+    """
     done = {}
     for _ in range(8):
         if browser.code:
@@ -494,13 +511,11 @@ def has_access(name):
     return [role["name"] for role in roles.get("lexikon", {}).get("mappings", [])] == ["access"]
 
 
-def accept_invitation(browser, password=PASSWORD, asks_name=False):
+def accept_invitation(browser, password=PASSWORD):
     """From the opened link through "Click here to proceed" and the forms to the last page."""
     browser.open(re.search(r'href="([^"]+action-token[^"]+)"', browser.text).group(1).replace("&amp;", "&"))
     if password:
         change_password(browser, password)
-    if asks_name:
-        browser.submit("kc-update-profile-form", firstName="Test", lastName="User")
     expect(browser.code is None and 'href="https://lexikon.uye.rocks/"' in browser.text,
            "invite: the last page links to Lexikon and opens no session")
 
@@ -526,7 +541,7 @@ def invited():
         user = account(new)
         expect(not user["emailVerified"] and user["enabled"] and has_access(new),
                "invite: the user exists with the role access, the address is not verified")
-        expect((user["firstName"], user["lastName"]) == ("O'Hara", "Гость"), "invite: the names arrive unchanged")
+        expect(not user.get("firstName") and not user.get("lastName"), "invite: names from an older helper are ignored")
         expect(not config("GET", f"uye/users/{user['id']}/credentials"), "invite: no password is set")
         token = claims(re.search(r"key=([^&\s]+)", link(new, 1)).group(1))
         expect(token["exp"] - token["iat"] == 3 * 86400, "invite: the link works for 3 days")
@@ -534,15 +549,12 @@ def invited():
         url = link(new, 2)
         browser = mail_browser("uye").open(url)
         accept_invitation(browser)
-        expect(account(new)["emailVerified"], "invite: opening the link verified the address")
+        expect(account(new)["emailVerified"], "invite: opening the link verified the address, nobody asked for a name")
         expect(lexikon_roles(new) == ["access"], "invite: then the login to Lexikon works with the role")
         browser = mail_browser("uye").open(url)
         expect("kc-passwd-update-form" not in browser.forms and "action-token" not in browser.text, "invite: the link works once")
     elif step == "finished":
         expect(len(mails(new)) == 2 and lexikon_roles(new) == ["access"], "invite: no third mail, the password still works")
-    elif step == "nameless":
-        accept_invitation(mail_browser("uye").open(link("nameless@example.com", 1)), asks_name=True)
-        expect(lexikon_roles("nameless@example.com") == ["access"], "invite: without names the link asks for them")
     elif step == "password-only":
         name = "password-only@example.com"
         expect(not account(name)["emailVerified"] and has_access(name), "invite: a repeated invitation verifies nothing by itself")
@@ -630,14 +642,16 @@ def human_admin():
     # Mail is not needed for any of this, so a broken relay cannot lock the administrator out.
     browser = grafana_login().password(name, os.environ["UYE_ADMIN_TEMP_PASSWORD"])
     done = finish_setup(browser)
-    expect(browser.code and {"password", "totp", "codes"} <= set(done) and not mails(os.environ["UYE_ADMIN_EMAIL"]),
-           f"{INTERNAL_REALM}: first admin login completes without any mail")
+    expect(browser.code and set(done) == {"password", "totp", "codes"} and not mails(os.environ["UYE_ADMIN_EMAIL"]),
+           f"{INTERNAL_REALM}: first admin login completes without any mail and without asking for a name")
 
 
 def seed_release():
     """State created on the previous release, checked again after the upgrade."""
-    create_user(INTERNAL_REALM, "upgrade-user")
+    create_user(INTERNAL_REALM, "upgrade-user", firstName="Test", lastName="User")
     assign_client_role(INTERNAL_REALM, "upgrade-user", "grafana", "editor")
+    create_user("uye", "named@example.com", firstName="Test", lastName="User")
+    create_user("uye", "unnamed@example.com")
     browser = grafana_login().password("upgrade-user", PASSWORD)
     app = finish_setup(browser)["totp"]
     expect(browser.code, "login works on the previous release")
@@ -654,6 +668,15 @@ def check_release():
     check_grafana_tokens(browser, ["editor"])
     with open(sys.argv[2], "w", encoding="utf-8") as stream:
         json.dump({"key": app.key, "last": app.last}, stream)
+
+
+def upgraded_profile():
+    """Accounts of the previous release, with and without a name, once the names left the profile."""
+    for name in ("named@example.com", "unnamed@example.com"):
+        expect(account_login("uye").password(name, PASSWORD).code, f"uye: {name} logs in and is not asked for a name")
+        user = config("GET", f"uye/users/{config.user_id('uye', name)}")
+        config("PUT", f"uye/users/{user['id']}", user)
+        expect(account_login("uye").password(name, PASSWORD).code, f"uye: {name} can still be edited")
 
 
 if __name__ == "__main__":

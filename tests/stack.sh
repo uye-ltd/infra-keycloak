@@ -100,19 +100,18 @@ step 'invitation'
 invite() {
   quiet_job invite || { cat "$tmp/job.log"; fail 'invite failed'; }
   grep -q "$2" "$tmp/job.log" || { cat "$tmp/job.log"; fail "'$2' was not reported"; }
-  if grep -qiE "${UYE_INVITE_EMAIL%@*}|${UYE_INVITE_LAST_NAME:-no-name}" "$tmp/job.log"; then fail 'personal data in the output of the job'; fi
+  if grep -qi "${UYE_INVITE_EMAIL%@*}" "$tmp/job.log"; then fail 'personal data in the output of the job'; fi
   check invited "$1"
 }
 UYE_INVITE_EMAIL='' refused invite
 UYE_INVITE_EMAIL='not an address' refused invite
-# "Guest" in Cyrillic letters, as bytes: the names must survive whatever the locale is.
-UYE_INVITE_LAST_NAME="$(printf '\320\223\320\276\321\201\321\202\321\214')"
-export UYE_INVITE_EMAIL=New.Person@example.com UYE_INVITE_FIRST_NAME="O'Hara" UYE_INVITE_LAST_NAME
+export UYE_INVITE_EMAIL=New.Person@example.com
+# The helper of an older infra-ansible still passes names.
+job() { compose run --rm -T -e UYE_INVITE_FIRST_NAME=Old -e UYE_INVITE_LAST_NAME=Helper config "$@"; }
 invite new 'invitation sent'
+job() { compose run --rm -T config "$@"; }
 invite again 'invitation sent'
 invite finished 'can log in already, no mail sent'
-export UYE_INVITE_EMAIL=nameless@example.com UYE_INVITE_FIRST_NAME='' UYE_INVITE_LAST_NAME=''
-invite nameless 'invitation sent'
 check invite-seed
 export UYE_INVITE_EMAIL=password-only@example.com
 invite password-only 'invitation sent'

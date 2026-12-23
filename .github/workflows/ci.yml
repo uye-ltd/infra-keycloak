@@ -27,6 +27,38 @@ jobs:
       - name: Check signed image promotion rules
         run: tests/promote-images.sh
 
+  themes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@2d8d4cafcbd33be2ea37d2b6f5ad595363d1f1ca  # v5.1.1
+        with:
+          working_directory: theme
+      - name: Install packages
+        working-directory: theme
+        run: pnpm install --frozen-lockfile
+      - name: Check format, types and lint
+        working-directory: theme
+        run: pnpm check
+      - name: Install Chromium
+        working-directory: theme
+        run: pnpm exec playwright install --with-deps --only-shell chromium
+      - name: Every login flow in every theme, in a browser
+        run: tests/browser.sh
+      - name: Keep the pages that failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: failed-pages
+          path: theme/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
   stack:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -54,7 +86,7 @@ jobs:
 
   build:
     name: Build, push, and sign ${{ matrix.image }}
-    needs: [lint, stack, upgrade]
+    needs: [lint, themes, stack, upgrade]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
@@ -68,6 +100,7 @@ jobs:
         include:
           - image: keycloak
             context: docker/keycloak
+            build-contexts: themes=theme
           - image: keycloak-config
             context: docker/config
 
@@ -92,6 +125,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: ${{ matrix.context }}
+          build-contexts: ${{ matrix.build-contexts }}
           file: ${{ matrix.context }}/Dockerfile
           tags: ghcr.io/uye-ltd/${{ matrix.image }}:${{ github.sha }}
           labels: org.opencontainers.image.revision=${{ github.sha }}

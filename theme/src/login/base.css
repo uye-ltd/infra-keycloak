@@ -1,0 +1,152 @@
+/* Shared by the three themes: behaviour only, no looks. The body colours match the shells, so no
+   white page shows while the scripts load. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+}
+body.uye {
+  color-scheme: dark;
+  background: #000;
+  color: #f5deb3;
+}
+body.lexikon {
+  color-scheme: light dark;
+  background: light-dark(#f1effa, #121018);
+  color: light-dark(#17132b, #f0eefb);
+}
+body.uyepress {
+  color-scheme: light dark;
+  background: light-dark(#f2c230, #2440a8);
+  color: light-dark(#111, #e9e6dc);
+}
+noscript {
+  display: block;
+  padding: 32px 20px;
+  font: 16px/1.5 sans-serif;
+}
+h1,
+h2,
+p,
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+}
+.screen {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  -webkit-font-smoothing: antialiased;
+  overflow: clip;
+  isolation: isolate;
+}
+.screen form {
+  margin: 0;
+}
+.screen [hidden] {
+  display: none !important;
+}
+.screen :is(button, input) {
+  font: inherit;
+  color: inherit;
+  border-radius: 0;
+}
+.screen button {
+  cursor: pointer;
+}
+.screen a.btn {
+  color: inherit;
+  text-decoration: none;
+}
+.screen svg {
+  flex: none;
+}
+.pw {
+  position: relative;
+  display: grid;
+}
+/* Cloudflare gives its box 300 x 65; keeping the place avoids a jump. */
+.turnstile {
+  min-height: 65px;
+}
+.qr {
+  display: block;
+  width: 200px;
+  height: 200px;
+  margin-inline: auto;
+  background: #fff;
+}
+.key {
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, 'SFMono-Regular', menlo, monospace;
+  font-size: 1.1em;
+}
+.codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 4px 16px;
+  list-style: none;
+  font-family: ui-monospace, 'SFMono-Regular', menlo, monospace;
+}
+.codes span {
+  display: inline-block;
+  min-width: 2em;
+  opacity: 0.75;
+}
+.tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.method {
+  flex-direction: column;
+  gap: 2px;
+}
+.method small {
+  display: block;
+  font-weight: 400;
+  font-size: 0.85em;
+}
+.screen .choice input {
+  border-radius: 50%;
+}
+.choice {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+/* Pages of Keycloakify inside our shell (KcPage.tsx, the default case). */
+.standard {
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.standard .btn + .btn {
+  margin-top: 10px;
+}
+.standard :is(select, textarea) {
+  font: inherit;
+  color: inherit;
+}
+.standard textarea {
+  height: auto;
+}
+.standard ul {
+  padding-left: 1.2em;
+}
+@media (prefers-reduced-motion: reduce) {
+  .screen * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

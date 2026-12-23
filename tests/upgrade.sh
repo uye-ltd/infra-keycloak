@@ -41,6 +41,7 @@ check config-works
 check settings
 check temporary-gone
 check check-release "$tmp/seed.json"
+check upgraded-profile
 # An administrator created by the previous release must not need mail to log in.
 check human-admin
 

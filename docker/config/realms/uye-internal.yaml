@@ -33,6 +33,8 @@ actionTokenGeneratedByUserLifespan: 1800
 
 attributes:
   adminEventsExpiration: "2592000"
+  # keycloak-config-cli skips userProfile without it.
+  userProfileEnabled: "true"
 
 # --- shared by master and uye-internal; tests/lint.sh requires both copies to be identical
 bruteForceProtected: true
@@ -60,9 +62,52 @@ webAuthnPolicyPasswordlessResidentKey: required
 webAuthnPolicyPasswordlessUserVerificationRequirement: required
 webAuthnPolicyPasswordlessPasskeysEnabled: true
 
-internationalizationEnabled: true
-supportedLocales: [ru, en]
-defaultLocale: ru
+internationalizationEnabled: false
+supportedLocales: [en]
+defaultLocale: en
+
+# Themes from theme/. LOGIN_THEME is for tests, which need the plain HTML forms of keycloak.v2.
+loginTheme: $(env:LOGIN_THEME:-uye)
+emailTheme: uye
+accountTheme: uye
+
+# As Keycloak has it by default, but names are optional, so the first login does not ask for them.
+userProfile:
+  attributes:
+    - name: username
+      displayName: ${username}
+      multivalued: false
+      permissions: {view: [admin, user], edit: [admin, user]}
+      validations:
+        length: {min: 3, max: 255}
+        username-prohibited-characters: {}
+        up-username-not-idn-homograph: {}
+    - name: email
+      displayName: ${email}
+      multivalued: false
+      required: {roles: [user]}
+      permissions: {view: [admin, user], edit: [admin, user]}
+      validations:
+        email: {}
+        length: {max: 255}
+    - name: firstName
+      displayName: ${firstName}
+      multivalued: false
+      permissions: {view: [admin, user], edit: [admin, user]}
+      validations:
+        length: {max: 255}
+        person-name-prohibited-characters: {}
+    - name: lastName
+      displayName: ${lastName}
+      multivalued: false
+      permissions: {view: [admin, user], edit: [admin, user]}
+      validations:
+        length: {max: 255}
+        person-name-prohibited-characters: {}
+  groups:
+    - name: user-metadata
+      displayHeader: User metadata
+      displayDescription: Attributes, which refer to user metadata
 
 eventsEnabled: true
 eventsExpiration: 2592000

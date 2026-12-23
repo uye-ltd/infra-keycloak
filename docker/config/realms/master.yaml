@@ -41,9 +41,10 @@ webAuthnPolicyPasswordlessResidentKey: required
 webAuthnPolicyPasswordlessUserVerificationRequirement: required
 webAuthnPolicyPasswordlessPasskeysEnabled: true
 
-internationalizationEnabled: true
-supportedLocales: [ru, en]
-defaultLocale: ru
+# English only, and the standard theme: the administrator's way in must not depend on our pages.
+internationalizationEnabled: false
+supportedLocales: [en]
+defaultLocale: en
 
 eventsEnabled: true
 eventsExpiration: 2592000

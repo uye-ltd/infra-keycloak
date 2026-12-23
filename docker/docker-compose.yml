@@ -22,6 +22,8 @@ services:
     pull_policy: never
     build:
       context: ./keycloak
+      additional_contexts:
+        themes: ../theme
     environment:
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
       KC_DB_USERNAME: keycloak_owner
@@ -60,12 +62,12 @@ services:
       GRAFANA_CLIENT_SECRET: ${GRAFANA_CLIENT_SECRET:-}
       LEXIKON_CLIENT_SECRET: ${LEXIKON_CLIENT_SECRET:-}
       WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-localhost}
+      # Passed on only when set: tests put all login pages back on a standard theme.
+      LOGIN_THEME:
       UYE_ADMIN_USERNAME: ${UYE_ADMIN_USERNAME:-}
       UYE_ADMIN_EMAIL: ${UYE_ADMIN_EMAIL:-}
       UYE_ADMIN_TEMP_PASSWORD: ${UYE_ADMIN_TEMP_PASSWORD:-}
       UYE_INVITE_EMAIL: ${UYE_INVITE_EMAIL:-}
-      UYE_INVITE_FIRST_NAME: ${UYE_INVITE_FIRST_NAME:-}
-      UYE_INVITE_LAST_NAME: ${UYE_INVITE_LAST_NAME:-}
     read_only: true
     tmpfs: ["/tmp:size=64m,mode=1777"]
     cap_drop: [ALL]

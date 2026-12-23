@@ -177,8 +177,7 @@ cmd_invite() {
   else
     api POST uye/users "$(jq -n '{
       username: env.UYE_INVITE_EMAIL, email: env.UYE_INVITE_EMAIL, emailVerified: false, enabled: true
-    } + ({firstName: env.UYE_INVITE_FIRST_NAME, lastName: env.UYE_INVITE_LAST_NAME}
-         | with_entries(select((.value // "") != "")))')" || die 'uye: Keycloak refused the address or a name'
+    }')" || die 'uye: Keycloak refused the address'
     log 'uye: user created'
     user="$(find_by_email)"
   fi
