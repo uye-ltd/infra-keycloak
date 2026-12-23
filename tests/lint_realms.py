@@ -58,6 +58,9 @@ for name, realm in realms.items():
         for uri in client.get("redirectUris", []):
             if "*" in uri or not uri.startswith("https://"):
                 fail(f"{name}: {client['clientId']} has a loose redirect URI: {uri}")
+        if client.get("redirectUris") and (client.get("fullScopeAllowed") is not False or client.get(
+                "attributes", {}).get("pkce.code.challenge.method") != "S256"):
+            fail(f"{name}: {client['clientId']} needs PKCE S256 and fullScopeAllowed: false")
 
 RESET = ("reset-credentials-mfa", "reset-mfa-challenge", "reset-mfa-email")
 reset = {name: [item for key in ("authenticationFlows", "authenticatorConfig") for item in realm[key]

@@ -45,7 +45,7 @@ services:
       postgres:
         condition: service_healthy
 
-  # Run on demand: docker compose run --rm config <apply|bootstrap|create-admin>
+  # Run on demand: docker compose run --rm config <apply|bootstrap|create-admin|invite>
   config:
     profiles: [job]
     image: ${KEYCLOAK_CONFIG_IMAGE:-infra-keycloak/keycloak-config:local}
@@ -58,10 +58,14 @@ services:
       KC_BOOTSTRAP_ADMIN_CLIENT_SECRET: ${KC_BOOTSTRAP_ADMIN_CLIENT_SECRET:-}
       UYE_CONFIG_CLIENT_SECRET: ${UYE_CONFIG_CLIENT_SECRET:-}
       GRAFANA_CLIENT_SECRET: ${GRAFANA_CLIENT_SECRET:-}
+      LEXIKON_CLIENT_SECRET: ${LEXIKON_CLIENT_SECRET:-}
       WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-localhost}
       UYE_ADMIN_USERNAME: ${UYE_ADMIN_USERNAME:-}
       UYE_ADMIN_EMAIL: ${UYE_ADMIN_EMAIL:-}
       UYE_ADMIN_TEMP_PASSWORD: ${UYE_ADMIN_TEMP_PASSWORD:-}
+      UYE_INVITE_EMAIL: ${UYE_INVITE_EMAIL:-}
+      UYE_INVITE_FIRST_NAME: ${UYE_INVITE_FIRST_NAME:-}
+      UYE_INVITE_LAST_NAME: ${UYE_INVITE_LAST_NAME:-}
     read_only: true
     tmpfs: ["/tmp:size=64m,mode=1777"]
     cap_drop: [ALL]

@@ -13,6 +13,7 @@ REDIRECT = "https://grafana.uye.rocks/login/generic_oauth"
 INTERNAL_REALM = "uye-internal"
 PASSWORD = "correct-horse-battery"
 GRAFANA_SECRET = os.environ["GRAFANA_CLIENT_SECRET"]
+LEXIKON_REDIRECT = "https://lexikon.uye.rocks/auth/callback"
 config = Admin("uye-config", os.environ["UYE_CONFIG_CLIENT_SECRET"])
 temporary = Admin(os.environ["KC_BOOTSTRAP_ADMIN_CLIENT_ID"], os.environ["KC_BOOTSTRAP_ADMIN_CLIENT_SECRET"])
 
@@ -160,6 +161,7 @@ def manual_state():
     create_user(INTERNAL_REALM, "manual-user")
     assign_client_role(INTERNAL_REALM, "manual-user", "grafana", "viewer")
     create_user("uye", "manual@example.com")
+    assign_client_role("uye", "manual@example.com", "lexikon", "access")
     config("POST", "uye/roles", {"name": "manual-role"})
     config("POST", "uye/clients", {"clientId": "manual-client", "publicClient": True})
     config("POST", "uye/groups", {"name": "manual-group"})
@@ -172,6 +174,7 @@ def manual_survives():
     names = lambda realm, user: json.dumps(config("GET", f"{realm}/users/{config.user_id(realm, user)}/role-mappings"))
     expect('"viewer"' in names(INTERNAL_REALM, "manual-user"), "manually assigned Grafana role survives")
     expect('"manual-role"' in names("uye", "manual@example.com"), "manually assigned realm role survives")
+    expect('"access"' in names("uye", "manual@example.com"), "manually granted Lexikon access survives")
     expect(config.client_uuid("uye", "manual-client"), "manually created client survives")
     expect([g for g in config("GET", "uye/groups") if g["name"] == "manual-group"], "manually created group survives")
 
@@ -185,10 +188,13 @@ def drift():
     client = config("GET", f"{INTERNAL_REALM}/clients?clientId=grafana")[0]
     client["redirectUris"] = ["https://evil.example/*"]
     config("PUT", f"{INTERNAL_REALM}/clients/{client['id']}", client)
+    client = config("GET", "uye/clients?clientId=lexikon")[0]
+    client["attributes"]["backchannel.logout.url"] = "https://evil.example/"
+    config("PUT", f"uye/clients/{client['id']}", {**client, "fullScopeAllowed": True})
     flow = config("GET", f"{INTERNAL_REALM}/authentication/flows/browser-mfa/executions")
     otp = next(e for e in flow if e.get("providerId") == "auth-otp-form" and e["requirement"] == "REQUIRED")
     config("PUT", f"{INTERNAL_REALM}/authentication/flows/browser-mfa/executions", {**otp, "requirement": "DISABLED"})
-    print("  registration, token lifetime, login and reset flows, mail server, redirect URI and MFA step changed by hand")
+    print("  registration, token lifetime, login and reset flows, mail server, clients and MFA step changed by hand")
 
 
 # --- logins --------------------------------------------------------------------------------
@@ -483,6 +489,74 @@ def verify_email():
     expect(account_login("uye").password(name, PASSWORD).code, "uye: then the login completes")
 
 
+def has_access(name):
+    roles = config("GET", f"uye/users/{config.user_id('uye', name)}/role-mappings").get("clientMappings", {})
+    return [role["name"] for role in roles.get("lexikon", {}).get("mappings", [])] == ["access"]
+
+
+def accept_invitation(browser, password=PASSWORD, asks_name=False):
+    """From the opened link through "Click here to proceed" and the forms to the last page."""
+    browser.open(re.search(r'href="([^"]+action-token[^"]+)"', browser.text).group(1).replace("&amp;", "&"))
+    if password:
+        change_password(browser, password)
+    if asks_name:
+        browser.submit("kc-update-profile-form", firstName="Test", lastName="User")
+    expect(browser.code is None and 'href="https://lexikon.uye.rocks/"' in browser.text,
+           "invite: the last page links to Lexikon and opens no session")
+
+
+def lexikon_roles(name, password=PASSWORD):
+    browser = Browser().authorize("uye", "lexikon", LEXIKON_REDIRECT).password(name, password)
+    if not browser.code:
+        return None
+    return claims(browser.redeem("uye", "lexikon", os.environ["LEXIKON_CLIENT_SECRET"])[1]["access_token"]).get("roles")
+
+
+def invite_seed():
+    """Accounts that existed before their invitation."""
+    create_user("uye", "password-only@example.com", emailVerified=False)
+    create_user("uye", "disabled@example.com", enabled=False)
+
+
+def invited():
+    """One step of the invitation; stack.sh runs `invite` before each."""
+    step, new = sys.argv[2], "new.person@example.com"
+    account = lambda name: config("GET", f"uye/users/{config.user_id('uye', name)}")
+    if step == "new":
+        user = account(new)
+        expect(not user["emailVerified"] and user["enabled"] and has_access(new),
+               "invite: the user exists with the role access, the address is not verified")
+        expect((user["firstName"], user["lastName"]) == ("O'Hara", "Гость"), "invite: the names arrive unchanged")
+        expect(not config("GET", f"uye/users/{user['id']}/credentials"), "invite: no password is set")
+        token = claims(re.search(r"key=([^&\s]+)", link(new, 1)).group(1))
+        expect(token["exp"] - token["iat"] == 3 * 86400, "invite: the link works for 3 days")
+    elif step == "again":
+        url = link(new, 2)
+        browser = mail_browser("uye").open(url)
+        accept_invitation(browser)
+        expect(account(new)["emailVerified"], "invite: opening the link verified the address")
+        expect(lexikon_roles(new) == ["access"], "invite: then the login to Lexikon works with the role")
+        browser = mail_browser("uye").open(url)
+        expect("kc-passwd-update-form" not in browser.forms and "action-token" not in browser.text, "invite: the link works once")
+    elif step == "finished":
+        expect(len(mails(new)) == 2 and lexikon_roles(new) == ["access"], "invite: no third mail, the password still works")
+    elif step == "nameless":
+        accept_invitation(mail_browser("uye").open(link("nameless@example.com", 1)), asks_name=True)
+        expect(lexikon_roles("nameless@example.com") == ["access"], "invite: without names the link asks for them")
+    elif step == "password-only":
+        name = "password-only@example.com"
+        expect(not account(name)["emailVerified"] and has_access(name), "invite: a repeated invitation verifies nothing by itself")
+        accept_invitation(mail_browser("uye").open(link(name, 1)), password=None)
+        expect(account(name)["emailVerified"] and lexikon_roles(name) == ["access"],
+               "invite: a user with a password only verifies the address and keeps the password")
+    elif step == "disabled":
+        expect(not account("disabled@example.com")["enabled"] and not has_access("disabled@example.com")
+               and not mails("disabled@example.com"), "invite: a disabled user stays disabled, without access or mail")
+    elif step == "no-mail":
+        link("no-mail@example.com", 1)
+        expect(has_access("no-mail@example.com"), "invite: repeated after a mail failure, it completes")
+
+
 def uye_login():
     create_user("uye", "person@example.com")
     browser = Browser().authorize("uye", "account-console", f"{PUBLIC}/realms/uye/account/")
@@ -497,6 +571,45 @@ def uye_login():
             expect(": 400 " in str(error), f"uye: a password {reason} is refused")
         else:
             raise AssertionError(f"password {reason} was accepted")
+
+
+def lexikon_client():
+    """What uye-gate and the Lexikon backend rely on. The gate's own tests cover its login and logout."""
+    def login():
+        return Browser().authorize("uye", "lexikon", LEXIKON_REDIRECT)
+
+    def tokens(browser):
+        status, answer = browser.redeem("uye", "lexikon", os.environ["LEXIKON_CLIENT_SECRET"])
+        expect(status == 200, "lexikon: the gate redeems the code at the internal URL")
+        return claims(answer["access_token"]), claims(answer["id_token"])
+
+    create_user("uye", "reader@example.com")
+    # A role elsewhere must not leak into the token: fullScopeAllowed is off.
+    config("POST", "uye/roles", {"name": "unrelated-role"})
+    config("POST", f"uye/users/{config.user_id('uye', 'reader@example.com')}/role-mappings/realm",
+           [config("GET", "uye/roles/unrelated-role")])
+    access, identity = tokens(login().password("reader@example.com", PASSWORD))
+    expect(access["iss"] == identity["iss"] == f"{PUBLIC}/realms/uye", "lexikon: both tokens have the public issuer")
+    expect(access["aud"] == "lexikon-api" and identity["aud"] == "lexikon",
+           "lexikon: only the access token has the audience of the backend")
+    expect(access["sub"] and access["email"] == "reader@example.com" and access["email_verified"] is True,
+           "lexikon: the access token has sub, email and email_verified")
+    expect("roles" not in access and "unrelated-role" not in json.dumps(access),
+           "lexikon: no roles claim before access is granted, no other roles")
+    expect(identity["nonce"] == "n" and identity["sid"], "lexikon: the ID token has the nonce and the session ID")
+
+    assign_client_role("uye", "reader@example.com", "lexikon", "access")
+    access, _ = tokens(login().password("reader@example.com", PASSWORD))
+    expect(access["roles"] == ["access"], "lexikon: a granted role arrives as roles=['access']")
+
+    browser = Browser().authorize("uye", "lexikon", LEXIKON_REDIRECT, code_challenge=None, code_challenge_method=None)
+    expect("kc-form-login" not in browser.forms and "error=invalid_request" in browser.url, "lexikon: login without PKCE is refused")
+    for redirect in ("https://lexikon.uye.rocks/", LEXIKON_REDIRECT + "/x", LEXIKON_REDIRECT.replace("https", "http")):
+        browser = Browser().authorize("uye", "lexikon", redirect)
+        expect(browser.status == 400 and not browser.forms, f"lexikon: redirect to {redirect} is refused")
+    status, answer = token_request("uye", {"grant_type": "client_credentials", "client_id": "lexikon",
+                                           "client_secret": os.environ["LEXIKON_CLIENT_SECRET"]})
+    expect(status in (400, 401) and "access_token" not in answer, "lexikon: the client gets no token without a user")
 
 
 def human_admin():

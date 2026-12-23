@@ -79,6 +79,7 @@ A one-shot container without ports, for example `docker run --rm --network auth-
 | `bootstrap` | all variables of the first block | First run and every later run. Creates `uye-config`, applies all realms, removes the temporary account. Afterwards it equals `apply` |
 | `apply` | first block without `KC_BOOTSTRAP_*` | Applies all realms; fails if `uye-config` does not work |
 | `create-admin` | `UYE_CONFIG_CLIENT_SECRET` and the second block | Creates one person in `master` and `uye-internal`; leaves an existing user untouched |
+| `invite` | `UYE_CONFIG_CLIENT_SECRET` and the third block | Creates one person in `uye` if needed, grants `access` of `lexikon` and sends the invitation; see "Invitations" |
 
 | Variable | Value | Secret |
 |---|---|---|
@@ -87,11 +88,17 @@ A one-shot container without ports, for example `docker run --rm --network auth-
 | `KC_BOOTSTRAP_ADMIN_CLIENT_SECRET` | same as the server | yes |
 | `UYE_CONFIG_CLIENT_SECRET` | permanent service account | yes |
 | `GRAFANA_CLIENT_SECRET` | same value as Grafana's OAuth client secret | yes |
+| `LEXIKON_CLIENT_SECRET` | same value as `APP_SITES__LEXIKON__CLIENT_SECRET` of uye-gate | yes |
 
 | Variable | Value | Secret |
 |---|---|---|
 | `UYE_ADMIN_USERNAME`, `UYE_ADMIN_EMAIL` | the person | personal data |
 | `UYE_ADMIN_TEMP_PASSWORD` | temporary password, replaced at first login | yes |
+
+| Variable | Value | Secret |
+|---|---|---|
+| `UYE_INVITE_EMAIL` | the person | personal data |
+| `UYE_INVITE_FIRST_NAME`, `UYE_INVITE_LAST_NAME` | optional, used only for a new user; without them the link asks for the name | personal data |
 
 Every value marked secret, except the database and temporary passwords, must be 64 lowercase hex characters (`openssl rand -hex 32`); the job refuses others. `docker run --env-file` does not strip quotes, so write bare `KEY=value` lines. Leave `WEBAUTHN_RP_ID` unset in production: the default is `uye.rocks`, and changing it later invalidates every passkey.
 
@@ -99,7 +106,7 @@ Every value marked secret, except the database and temporary passwords, must be 
 
 | Network | Members | Why |
 |---|---|---|
-| `auth-net`, internal | Keycloak, the config job, Grafana, later uye-gate and backends | token, JWKS and Admin API at `http://keycloak:8080` |
+| `auth-net`, internal | Keycloak, the config job, Grafana, uye-gate, backends that verify tokens | token, JWKS and Admin API at `http://keycloak:8080`; back-channel logout at `http://uye-gate:8000` |
 | `postgres-net` | Keycloak | database |
 | `keycloak-egress` | Keycloak | loopback port now; Google and Turnstile in stage 4 |
 | `mail-net`, internal | Keycloak, the relay | outgoing mail to `uye-mail:25` |
@@ -118,6 +125,22 @@ Metrics are scraped at `keycloak:9000/metrics`.
 | Post-logout URI | `https://grafana.uye.rocks/login` |
 | Role claim | `roles` in the ID token, access token and userinfo: a list with `admin`, `editor` or `viewer`; absent when the user has none |
 
+### Lexikon
+
+The client belongs to [uye-gate](https://github.com/uye-ltd/uye-gate), which keeps the tokens on the server. The browser never sees them. The backend verifies the access token itself.
+
+| Setting | Value |
+|---|---|
+| Realm, issuer | `uye`, `https://auth.uye.rocks/realms/uye` |
+| Client ID | `lexikon`, confidential, PKCE S256 required |
+| Redirect URI | `https://lexikon.uye.rocks/auth/callback` |
+| Back-channel logout | `http://uye-gate:8000/internal/backchannel-logout` on `auth-net` |
+| Keys for the backend | `http://keycloak:8080/realms/uye/protocol/openid-connect/certs`, RS256 |
+| Access token | `aud` is `lexikon-api`, `azp` is `lexikon`; `sub`, `email`, `email_verified`; valid for 5 minutes |
+| Role claim | `roles` in the access token: `["access"]`; absent when the user has no role |
+
+Nobody gets `access` by default. `invite` grants it, and so does the console: Users, Role mapping, client role `lexikon` `access`. It applies with the next token, within 5 minutes, and the job never removes it.
+
 ## Mail
 
 `uye` and `uye-internal` send from `no-reply@uye.rocks` through the relay `uye-mail:25` on `mail-net` ([relay contract](https://github.com/uye-ltd/uye-mail/tree/main/relay)). Without the relay Keycloak runs normally, but verification and reset mails are lost: Keycloak does not retry, and the reset page does not say so. Look for `email_send_failed` in the events.
@@ -133,6 +156,18 @@ Metrics are scraped at `keycloak:9000/metrics`.
 - **`master` does not depend on mail:** whoever reads a mailbox must not reach the server administrator. Lost access goes through "Recovery".
 - `create-admin` marks the address as verified, so the first administrator needs no mail. A changed address must be verified again. If mail does not work, set "Email verified" in the console of `master`.
 - A user created by hand gets a verification mail at the first login, unless "Email verified" is set.
+
+### Invitations
+
+Registration is off, so people come in through `invite`. On the server run `playbooks/keycloak-invite.yml` of infra-ansible, which asks for the address.
+
+- Keycloak sends one mail with a link that works once within 3 days. It verifies the address and asks for a password, then shows a link to Lexikon. It opens no session.
+- `invite` never sets a password and never marks an address as verified. Only opening the link does that.
+- Repeat it to send the mail again. An older unused link stays valid until its 3 days are over.
+- Someone who can already log in gets only the role. If their address is not verified, the mail asks for that alone and their password stays.
+- A disabled user is refused and stays disabled.
+- If the mail cannot be handed to the relay, the command fails after granting the role. Repeat it.
+- The output never contains the address or the name. Keycloak's own event log does contain the address.
 
 ## First run
 
@@ -158,7 +193,7 @@ If `uye-config` stops working, or its secret has to be rotated, stop Keycloak an
 kc.sh bootstrap-admin service --optimized --client-id:env=KC_BOOTSTRAP_ADMIN_CLIENT_ID --client-secret:env=KC_BOOTSTRAP_ADMIN_CLIENT_SECRET
 ```
 
-Start Keycloak and run `bootstrap` with the new `UYE_CONFIG_CLIENT_SECRET`. The Grafana secret needs no such step: change it in both places and run `bootstrap`.
+Start Keycloak and run `bootstrap` with the new `UYE_CONFIG_CLIENT_SECRET`. The Grafana and Lexikon secrets need no such step: change one in both places and run `bootstrap`.
 
 An administrator who lost every second factor needs another administrator to delete their OTP credential, or the same temporary account.
 

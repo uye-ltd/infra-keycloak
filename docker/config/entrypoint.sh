@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Applies the baked realm files and handles the one-time first run.
-# Secrets come from the environment only and never reach argv or the output.
+# Secrets and personal data come from the environment only and never reach argv or the output.
 set -euo pipefail
 
 KEYCLOAK_URL="${KEYCLOAK_URL:-http://keycloak:8080}"
 WAIT_SECONDS="${WAIT_SECONDS:-180}"
 REALMS=/config/realms
 CONFIG_CLIENT=uye-config
+INVITATION_SECONDS=259200 # 3 days
 
 usage() {
   cat <<'USAGE'
@@ -15,6 +16,8 @@ usage: keycloak-config <command>
   bootstrap     create uye-config with the temporary account if needed, apply, remove the
                 temporary account; safe to repeat, equals `apply` once finished
   create-admin  create the human admin in master and uye-internal; existing users are untouched
+  invite        create a user in uye if needed, grant access to Lexikon and let Keycloak mail a
+                link that verifies the address and sets the password; safe to repeat
 USAGE
 }
 
@@ -60,8 +63,9 @@ api() {
   local args=(-sS --fail -m 30 -X "$1")
   [ $# -lt 3 ] || args+=(-H 'Content-Type: application/json' --data @-)
   # The substitution must be opened by curl itself: its descriptor closes with the command.
-  curl "${args[@]}" --config <(printf 'header = "Authorization: Bearer %s"\n' "$TOKEN") \
-    "$KEYCLOAK_URL/admin/realms/$2" <<< "${3:-}"
+  # The URL goes in there too, because it can contain an email address.
+  curl "${args[@]}" --config <(printf 'url = "%s"\nheader = "Authorization: Bearer %s"\n' \
+    "$KEYCLOAK_URL/admin/realms/$2" "$TOKEN") <<< "${3:-}"
 }
 
 # The client can exist without its admin role if an earlier first run was interrupted.
@@ -96,7 +100,7 @@ apply() {
 }
 
 cmd_apply() {
-  require_secret UYE_CONFIG_CLIENT_SECRET GRAFANA_CLIENT_SECRET
+  require_secret UYE_CONFIG_CLIENT_SECRET GRAFANA_CLIENT_SECRET LEXIKON_CLIENT_SECRET
   wait_ready
   config_client_works || die "$CONFIG_CLIENT cannot use the Admin API; run bootstrap"
   apply
@@ -105,7 +109,7 @@ cmd_apply() {
 cmd_bootstrap() {
   local id
   require KC_BOOTSTRAP_ADMIN_CLIENT_ID
-  require_secret KC_BOOTSTRAP_ADMIN_CLIENT_SECRET UYE_CONFIG_CLIENT_SECRET GRAFANA_CLIENT_SECRET
+  require_secret KC_BOOTSTRAP_ADMIN_CLIENT_SECRET UYE_CONFIG_CLIENT_SECRET GRAFANA_CLIENT_SECRET LEXIKON_CLIENT_SECRET
   [ "$KC_BOOTSTRAP_ADMIN_CLIENT_ID" != "$CONFIG_CLIENT" ] || die 'the temporary client needs its own ID'
   wait_ready
 
@@ -156,10 +160,58 @@ cmd_create_admin() {
   create_user uye-internal /grafana-admins
 }
 
+find_by_email() { api GET "uye/users?exact=true&email=$(jq -rn 'env.UYE_INVITE_EMAIL|@uri')" | jq -c '.[0] // empty'; }
+
+cmd_invite() {
+  local user id client role logins actions
+  require UYE_INVITE_EMAIL
+  require_secret UYE_CONFIG_CLIENT_SECRET
+  export UYE_INVITE_EMAIL="${UYE_INVITE_EMAIL,,}" # Keycloak stores addresses in lower case
+  [[ "$UYE_INVITE_EMAIL" =~ ^[^@[:space:]]+@[^@[:space:]]+$ ]] || die 'UYE_INVITE_EMAIL is not an email address'
+  wait_ready
+  config_client_works || die "$CONFIG_CLIENT cannot use the Admin API; run bootstrap"
+
+  user="$(find_by_email)"
+  if [ -n "$user" ]; then
+    log 'uye: user already exists'
+  else
+    api POST uye/users "$(jq -n '{
+      username: env.UYE_INVITE_EMAIL, email: env.UYE_INVITE_EMAIL, emailVerified: false, enabled: true
+    } + ({firstName: env.UYE_INVITE_FIRST_NAME, lastName: env.UYE_INVITE_LAST_NAME}
+         | with_entries(select((.value // "") != "")))')" || die 'uye: Keycloak refused the address or a name'
+    log 'uye: user created'
+    user="$(find_by_email)"
+  fi
+  # Somebody disabled this account on purpose.
+  [ "$(jq .enabled <<< "$user")" = true ] || die 'uye: the user is disabled, left unchanged'
+  id="$(jq -er .id <<< "$user")"
+
+  client="$(api GET 'uye/clients?clientId=lexikon' | jq -er '.[0].id')" || die 'uye: no client lexikon; run bootstrap'
+  role="$(api GET "uye/clients/$client/roles/access" | jq -c '[.]')"
+  api POST "uye/users/$id/role-mappings/clients/$client" "$role"
+  log 'uye: access to lexikon granted'
+
+  # Only opening the link verifies the address, and whoever can log in already keeps the password.
+  logins="$(api GET "uye/users/$id/credentials" | jq '[.[] | select(.type == "password" or (.type | startswith("webauthn")))] | length')"
+  if [ "$logins" -eq 0 ]; then
+    actions='["VERIFY_EMAIL", "UPDATE_PASSWORD"]'
+  elif [ "$(jq .emailVerified <<< "$user")" != true ]; then
+    actions='["VERIFY_EMAIL"]'
+  else
+    log 'uye: the user can log in already, no mail sent'
+    return
+  fi
+  # With the client the last page links to its site.
+  api PUT "uye/users/$id/execute-actions-email?client_id=lexikon&lifespan=$INVITATION_SECONDS" "$actions" \
+    || die 'uye: Keycloak could not send the mail; repeat this command'
+  log "uye: invitation sent, the link works for $((INVITATION_SECONDS / 86400)) days"
+}
+
 case "${1:-}" in
   apply) cmd_apply ;;
   bootstrap) cmd_bootstrap ;;
   create-admin) cmd_create_admin ;;
+  invite) cmd_invite ;;
   -h | --help | help) usage ;;
   *) usage >&2; exit 2 ;;
 esac
