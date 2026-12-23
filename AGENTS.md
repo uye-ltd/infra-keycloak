@@ -19,16 +19,42 @@ CI signs and promotes only from protected `main`; a merge is a production releas
 - Do not change `webAuthnPolicyPasswordlessRpId`; every passkey depends on it.
 - `bootstrap` must stay repeatable. The temporary account is deleted last. Secrets never reach argv or output.
 - Build options (`KC_DB`, features, health, metrics, event metrics) go in the builder stage; runtime options go in the final stage. `start --optimized` exits if a build option differs at runtime.
-- Both `FROM` lines in `docker/keycloak/Dockerfile` use one digest.
+- Both Keycloak `FROM` lines in `docker/keycloak/Dockerfile` use one digest. No Node and no Maven in the final stage.
+- Nobody is asked for a name. keycloak-config-cli applies `userProfile` only with the attribute `userProfileEnabled: "true"`.
+- `master` keeps the standard login theme.
+
+## Themes
+
+`make themes` shows every page with made-up data and reloads on a change: `http://localhost:5173/?theme=lexikon&page=login-otp.ftl&error=1`. `page` is the name of Keycloak's template; `src/login/mock.ts` holds the data. `make up` shows them in a real Keycloak at `http://localhost:8016/realms/uye/account`. Run the tools inside `theme/`, where mise provides Node and pnpm.
+
+| Path in `theme/` | Content |
+|---|---|
+| `src/login/pages/` | What a page contains: fields, buttons, hidden inputs. The same for all themes |
+| `src/login/shells/` | How a theme looks: one component and one stylesheet each |
+| `src/login/i18n.ts` | All texts, also the ones that Keycloak's server puts on the pages |
+| `src/login/site.ts` | Values of the site, such as the address of the privacy policy |
+| `static/uye/account`, `static/uye/email` | Account and mail theme as plain files. Keycloakify 11.16 cannot build the account pages from here |
+| `tests/` | Playwright; see "Checks" |
+
+- Server texts may contain HTML. Show them with `Html` from `ui/controls.tsx`, which sanitises; nothing else may set HTML.
+- A form keeps Keycloak's field names and hidden inputs. Compare with the page of the same name in Keycloakify before changing one.
+- Load nothing from other hosts. A new font comes from a package, Latin only, with its licence.
+- Keep internal values out of the page source: `EXCLUSIONS` in `vite.config.ts`.
+- Browsers keep files under `/resources/` for 30 days and the address changes only with the version of Keycloak. Vite puts a hash in the names of the login files; rename `uye-1.css` of the account theme by hand when it changes.
+- Raise Keycloakify only to a version that supports the Keycloak in the Dockerfile. After raising Keycloak, look at the account pages: their markup belongs to Keycloak.
 
 ## Checks
 
 ```bash
 make lint            # Compose, shellcheck, realm rules, promotion rules; needs Docker
+make theme-check     # format, types and lint of theme/
 tests/stack.sh       # bootstrap, interruption, idempotence, drift, logins; about 3 minutes
 tests/upgrade.sh     # previous release to working tree; skips when there is no release
+tests/browser.sh     # every login flow in every theme, in Chromium; about 5 minutes
 ```
 
 Tests use their own Compose project, ports 18016 and 18025, so run one at a time (`TEST_KEYCLOAK_PORT`, `TEST_MAILPIT_PORT`), random secrets and a throwaway volume. `tests/keycloak_client.py` acts as the browser, the TOTP app and the passkey, with the Python standard library and `openssl`. A new login rule needs a check in `tests/checks.py` that fails without it.
+
+These flow tests read plain HTML forms, so `tests/lib.sh` sets `LOGIN_THEME=keycloak.v2`. The themes have their own test: `tests/browser.sh` runs the released realms in a browser and looks at every page at phone and desktop width, in every colour scheme, with axe, and for requests to other hosts, console errors and Cyrillic. It needs `pnpm install` and once `pnpm exec playwright install chromium` in `theme/`. Arguments go to Playwright, for example `-g "lexikon .*reset"` with `--project=themes`. `TEST_SHOTS=<directory>` keeps the pictures. A new page needs a step in `theme/tests/themes.spec.ts`.
 
 Use Conventional Commits without attribution to tools. Never push to `main`.

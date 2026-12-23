@@ -4,7 +4,7 @@ Single sign-on for UYE at `https://auth.uye.rocks`, on Keycloak 26.8. This repos
 
 | Image | Purpose |
 |---|---|
-| `ghcr.io/uye-ltd/keycloak` | Optimized Keycloak server for Postgres, with health and metrics |
+| `ghcr.io/uye-ltd/keycloak` | Optimized Keycloak server for Postgres, with health, metrics and the themes from `theme/` |
 | `ghcr.io/uye-ltd/keycloak-config` | One-shot job: keycloak-config-cli with the realm YAML inside |
 
 | Realm | Users | Login |
@@ -15,12 +15,15 @@ Single sign-on for UYE at `https://auth.uye.rocks`, on Keycloak 26.8. This repos
 
 "MFA required" means a user-verified passkey, or a password with TOTP, a recovery code or a passkey. An account with no second factor must set up TOTP and recovery codes before its first login completes. The password grant is refused.
 
+Everything is in English. Accounts in `uye` have an email and nothing else: Keycloak never asks for a name there. In `uye-internal` names are optional.
+
 ## Local use
 
 ```bash
 make up       # creates docker/.env with random secrets, builds, starts, runs bootstrap
 make admin    # creates the admin from UYE_ADMIN_* in docker/.env
 make apply    # rebuilds the config image and applies the realm files
+make themes   # shows the login pages with made-up data, without a Keycloak; needs mise
 make test     # everything CI runs, on a separate disposable stack
 make clean    # removes the stack and its database
 ```
@@ -98,9 +101,8 @@ A one-shot container without ports, for example `docker run --rm --network auth-
 | Variable | Value | Secret |
 |---|---|---|
 | `UYE_INVITE_EMAIL` | the person | personal data |
-| `UYE_INVITE_FIRST_NAME`, `UYE_INVITE_LAST_NAME` | optional, used only for a new user; without them the link asks for the name | personal data |
 
-Every value marked secret, except the database and temporary passwords, must be 64 lowercase hex characters (`openssl rand -hex 32`); the job refuses others. `docker run --env-file` does not strip quotes, so write bare `KEY=value` lines. Leave `WEBAUTHN_RP_ID` unset in production: the default is `uye.rocks`, and changing it later invalidates every passkey.
+Every value marked secret, except the database and temporary passwords, must be 64 lowercase hex characters (`openssl rand -hex 32`); the job refuses others. The job ignores variables it does not know, such as the names that older callers of `invite` pass. `docker run --env-file` does not strip quotes, so write bare `KEY=value` lines. Leave `WEBAUTHN_RP_ID` unset in production: the default is `uye.rocks`, and changing it later invalidates every passkey. Leave `LOGIN_THEME` unset too; only tests use it.
 
 ### Networks
 
@@ -141,6 +143,45 @@ The client belongs to [uye-gate](https://github.com/uye-ltd/uye-gate), which kee
 
 Nobody gets `access` by default. `invite` grants it, and so does the console: Users, Role mapping, client role `lexikon` `access`. It applies with the next token, within 5 minutes, and the job never removes it.
 
+## Themes
+
+[Keycloakify](https://docs.keycloakify.dev) builds one jar from `theme/`. It holds the login themes `uye`, `lexikon` and `uyepress`, and the account and mail themes `uye`.
+
+| | Login pages | Account pages | Mail |
+|---|---|---|---|
+| `uye` | `uye`; the client `lexikon` has its own, `lexikon` | `uye` | `uye` |
+| `uye-internal` | `uye` | `uye` | `uye` |
+| `master` | Keycloak's own | Keycloak's own | none |
+
+`master` stays on the standard theme, so the way in for the administrator does not depend on our code. `uyepress` waits for its client. A client gets a theme with the attribute `login_theme`.
+
+| Page | Where it appears |
+|---|---|
+| Login: password, passkey button and autofill | Every login. In `uye` by email, in `uye-internal` by username or email |
+| Code from the app, passkey, another method | After the password: always in `uye-internal`, in `uye` when the user set up an app. After a reset link when the account has a second factor |
+| Recovery code | The same places in `uye-internal`; in `uye` only after a reset link |
+| Reset request, new password | "Forgot password?" and its link, the invitation, "Update" in the account pages, the first login of the administrator |
+| Connect an app, recovery codes | First login in `uye-internal`; the account pages |
+| Add a passkey, passkey failed, remove a method | The account pages |
+| Check your mail | First login with an address that is not verified; after registration |
+| One more step, done | Links from mails: invitation, confirmation, reset |
+| Error, page expired, sign out | Everywhere |
+| Registration, Google button | Not yet: both are off in the realm |
+
+Every other page shows Keycloakify's content in the look of the theme.
+
+- **The pages of our themes need JavaScript**, because Keycloakify renders them in the browser. Without it they say so. The pages of `master`, the mails and their plain text version work without it.
+- The browser loads nothing from other hosts: fonts (OFL, Latin, with their licences) and pictures are in the jar. Keycloak's Content-Security-Policy is unchanged.
+- The page source holds only what the pages use. `theme/vite.config.ts` lists what is left out, for example the internal logout address of a client.
+- **Back to the standard pages without a new image:** in the console of `master` choose `keycloak.v2` under Realm settings, Themes, Login theme, in `uye` and `uye-internal`, and in the client `lexikon` under Login settings. It works at once and lasts until the job applies the realms again, that is until the next release or a changed secret.
+
+### Prepared for later
+
+- **Turnstile:** the registration and reset pages show the widget when the server sets the form attribute `turnstileSiteKey` and adds the script of Turnstile, as Keycloak's own reCAPTCHA step does. The realm's `frame-src` must then allow `https://challenges.cloudflare.com`.
+- **Consent:** switch on "Terms and conditions" in the registration flow and the checkbox appears. Put the address of the privacy policy in `theme/src/login/site.ts`; until then the words are not a link.
+- **Google:** the button appears with the identity provider `google`, sepia in `uye`, in colour in `lexikon`, never in `uyepress`.
+- **Registration:** with "Verify email" on, Keycloak asks for the password after the address is confirmed, not on the registration page. Both ways work in the themes. `always_set_password_on_register_form` in the flow's password step brings the field back; Keycloak calls that setting deprecated and less safe, because it lets somebody set a password for an address that is not theirs.
+
 ## Mail
 
 `uye` and `uye-internal` send from `no-reply@uye.rocks` through the relay `uye-mail:25` on `mail-net` ([relay contract](https://github.com/uye-ltd/uye-mail/tree/main/relay)). Without the relay Keycloak runs normally, but verification and reset mails are lost: Keycloak does not retry, and the reset page does not say so. Look for `email_send_failed` in the events.
@@ -167,7 +208,7 @@ Registration is off, so people come in through `invite`. On the server run `play
 - Someone who can already log in gets only the role. If their address is not verified, the mail asks for that alone and their password stays.
 - A disabled user is refused and stays disabled.
 - If the mail cannot be handed to the relay, the command fails after granting the role. Repeat it.
-- The output never contains the address or the name. Keycloak's own event log does contain the address.
+- The output never contains the address. Keycloak's own event log does.
 
 ## First run
 

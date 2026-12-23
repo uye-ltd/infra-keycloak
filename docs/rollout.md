@@ -133,7 +133,7 @@ Then check: a password reset in `uye-internal` arrives in Gmail with `dkim=pass`
 
 ## Stage 3A: uye-gate and the Lexikon client
 
-Status: [uye-gate#8](https://github.com/uye-ltd/uye-gate/pull/8) is merged and released, nothing runs on the server yet. The infra-keycloak pull request with this entry is open. **Stage 3C holds the current order for all of stage 3.** The runtime contract of the gate is its [README](https://github.com/uye-ltd/uye-gate#runtime-contract); this entry holds the order and the decisions.
+Status: merged and live since stage 3C: [uye-gate#8](https://github.com/uye-ltd/uye-gate/pull/8) and [infra-keycloak#8](https://github.com/uye-ltd/infra-keycloak/pull/8). **Stage 3C holds the order that was used for all of stage 3.** The runtime contract of the gate is its [README](https://github.com/uye-ltd/uye-gate#runtime-contract); this entry holds the order and the decisions.
 
 ### Order
 
@@ -186,7 +186,7 @@ Then check: a login, a request with and without the role, a logout, and that a l
 
 ## Stage 3B: Lexikon
 
-Status: [lexikon#1](https://github.com/rwrotson/lexikon/pull/1) (backend) is merged, [lexikon#2](https://github.com/rwrotson/lexikon/pull/2) (web) is open. The backend's contract is the section "Login through Keycloak" in its `backend/docs/deployment.md`.
+Status: merged and live: [lexikon#1](https://github.com/rwrotson/lexikon/pull/1) (backend) and [lexikon#2](https://github.com/rwrotson/lexikon/pull/2) (web). The backend's contract is the section "Login through Keycloak" in its `backend/docs/deployment.md`.
 
 ### Order
 
@@ -219,7 +219,7 @@ Status: [lexikon#1](https://github.com/rwrotson/lexikon/pull/1) (backend) is mer
 
 ## Stage 3C: the gate on the server, Lexikon behind it, invitations
 
-Status: pull requests open, nothing merged or run: [infra-postgres#10](https://github.com/uye-ltd/infra-postgres/pull/10), [infra-ansible#20](https://github.com/uye-ltd/infra-ansible/pull/20), [infra-edge#22](https://github.com/uye-ltd/infra-edge/pull/22) and the infra-keycloak pull request with this entry.
+Status: merged and live: [infra-postgres#10](https://github.com/uye-ltd/infra-postgres/pull/10), infra-ansible [#20](https://github.com/uye-ltd/infra-ansible/pull/20), [#22](https://github.com/uye-ltd/infra-ansible/pull/22), [#23](https://github.com/uye-ltd/infra-ansible/pull/23) and [#24](https://github.com/uye-ltd/infra-ansible/pull/24), [infra-keycloak#8](https://github.com/uye-ltd/infra-keycloak/pull/8), [uye-gate#11](https://github.com/uye-ltd/uye-gate/pull/11), [infra-edge#22](https://github.com/uye-ltd/infra-edge/pull/22), [lexikon#1](https://github.com/rwrotson/lexikon/pull/1) and [lexikon#2](https://github.com/rwrotson/lexikon/pull/2). The owner has an account by invitation. Open: a real login to Lexikon through Keycloak, the checks of steps 8 and 9 below.
 
 ### What was added
 
@@ -228,7 +228,7 @@ Status: pull requests open, nothing merged or run: [infra-postgres#10](https://g
 - infra-edge: `/auth/` and `/api/` of Lexikon go to the gate, `/api/` with `Bearer lx_` to the backend.
 - Here: the command `invite`; see README, "Invitations".
 
-### Order
+### Order used
 
 Before every playbook: update the checkouts of infra-ansible, infra-postgres, infra-mongodb and infra-rabbitmq to `main`, and run it with `--check --diff` first. After every merge wait for `ok` of the group in `/run/uye-deploy/status.json`.
 
@@ -265,3 +265,42 @@ Before every playbook: update the checkouts of infra-ansible, infra-postgres, in
 - Stage 4, before registration opens: `invite` must not trust an unverified account that the invited person did not create. Somebody could register the address first, with their own password, and wait for the invitation to verify it.
 - An older unused invitation link stays valid for its 3 days and can set the password again. It opens no session and does not touch a second factor.
 - infra-observability `tests/login.sh`: raise the Keycloak pins and give the job `LEXIKON_CLIENT_SECRET`. uye-gate: raise the pinned commit of this repository in its CI.
+
+## Stage 4B: login themes
+
+Status: pull requests open: [infra-ansible#25](https://github.com/uye-ltd/infra-ansible/pull/25) and the infra-keycloak pull request with this entry. The mockups were approved in stage 4A.
+
+### What was added
+
+- `theme/`: the login themes `uye`, `lexikon` and `uyepress`, the account and mail themes `uye`. README, "Themes", says which page appears where; AGENTS.md says how to change one.
+- Realms: the themes, English only, no names in `uye`, optional names in `uye-internal`. `invite` ignores names.
+- `tests/browser.sh` and the CI job `themes`.
+- infra-ansible: `keycloak-invite.yml` asks for the email only.
+
+### Order
+
+1. Merge infra-ansible#25 at any time and update the checkout. The new playbook works with the helper and the image that run now; the new helper arrives with the next `keycloak.yml`.
+2. Merge the infra-keycloak pull request. Keycloak restarts and logins pause for about a minute; then the job applies the realms. Sessions, passwords, passkeys and codes stay.
+
+Then check: `infra-keycloak` is `ok`, not `user sync failed`; `/admin/` still shows the standard page and the login there works; Grafana leads to the black UYE page, and password with code or passkey works; Lexikon leads to its own page; `/realms/uye/account` shows the UYE style; a reset mail for `uye` arrives in the new style and is readable in Gmail in light and dark mode.
+
+### Way back
+
+- The look alone, at once and without a release: README, "Themes", "Back to the standard pages".
+- The release: revert it. The older job does not know the theme settings and leaves them; the older image does not have the themes, so Keycloak logs a warning and shows its standard pages. Names stay out of the profile of `uye`, and nobody is asked for one.
+
+### Decisions beyond the plan
+
+- English only, no language switch, Latin fonts only. `uye` uses IBM Plex Sans instead of Silom.
+- **The flow tests stay on the standard theme**, because our pages have no form in their HTML. The browser test covers the themes, with the released realm settings.
+- **The names had to leave the user profile.** Keycloak asks at the first login for every attribute that the profile requires. Accounts that have a name keep it in the database, but it is no longer shown or changed.
+- The account pages are the standard ones with other colours, font and logo. An own build would have to follow every release of Keycloak.
+- The mail theme has a template of its own; the texts are short and the link is also in plain text.
+- The jar is built inside the Docker build of the Keycloak image, so production, CI and local stacks use the same one. The first build takes about a minute longer.
+
+### For later stages
+
+- Turnstile, consent, Google and registration: README, "Prepared for later". **Before registration opens, decide where the password is asked.** The approved mockup has it on the registration page. Keycloak's default asks after the mail and so also settles the open point of stage 3C, that somebody registers an address first and waits for the invitation.
+- The page `/realms/uye/account` offers recovery codes, but the built-in login flow of `uye` does not ask for them; they count only after a reset link.
+- infra-observability `tests/login.sh`: with the new pins it also needs `export LOGIN_THEME=keycloak.v2`, or it finds no form, and `LEXIKON_CLIENT_SECRET`. uye-gate's end-to-end test takes the setting from `tests/lib.sh`; it needs a Compose with additional build contexts, and its build takes longer.
+- Stage 5: give the client of uyepress `login_theme: uyepress`.
