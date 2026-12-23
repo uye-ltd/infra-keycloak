@@ -261,7 +261,7 @@ Before every playbook: update the checkouts of infra-ansible, infra-postgres, in
 
 ### Left for later stages
 
-- **Stage 4, before Lexikon opens to the internet: remove the old password login of the backend.** `POST /api/v1/auth/login` gives a session of 30 days without Keycloak, a second factor or the role, and the gate forwards it. End the old web sessions with it.
+- Stage 4E removes the old password login of the backend, before Lexikon opens to the internet. `POST /api/v1/auth/login` gives a session of 30 days without Keycloak, a second factor or the role, and the gate forwards it.
 - Done in stage 4C: `invite` must not trust an unverified account that the invited person did not create. Somebody could register the address first, with their own password, and wait for the invitation to verify it.
 - An older unused invitation link stays valid for its 3 days and can set the password again. It opens no session and does not touch a second factor.
 - infra-observability `tests/login.sh`: raise the Keycloak pins and give the job `LEXIKON_CLIENT_SECRET`. uye-gate: raise the pinned commit of this repository in its CI.
@@ -307,7 +307,7 @@ Then check: `infra-keycloak` is `ok`, not `user sync failed`; `/admin/` still sh
 
 ## Stage 4C: Turnstile, registration, consent and Google
 
-Status: [infra-ansible#26](https://github.com/uye-ltd/infra-ansible/pull/26) is merged, the infra-keycloak pull request with this entry is open. Registration stays off. The keys of Cloudflare and Google do not exist yet; without them the release changes nothing that users see.
+Status: merged and live: [infra-ansible#26](https://github.com/uye-ltd/infra-ansible/pull/26), [infra-keycloak#12](https://github.com/uye-ltd/infra-keycloak/pull/12). Steps 3 to 5 below are part of the opening in stage 4E. Registration stays off. The keys of Cloudflare and Google do not exist yet; without them the release changes nothing that users see.
 
 ### What was added
 
@@ -347,7 +347,111 @@ Status: [infra-ansible#26](https://github.com/uye-ltd/infra-ansible/pull/26) is 
 
 ### For later stages
 
-- **Before registration opens:** decide where the password is asked; publish the privacy policy and put its address in `theme/src/login/site.ts`; publish the Google app; remove the old password login of the Lexikon backend (stage 3C); set the limits of the edge for the reset and registration pages. Turnstile does not limit how many mails one person can cause, and the relay stops at 60 recipients an hour.
-- infra-edge: outside LAN and VPN, the pages need `/realms/uye/`, with `broker/google/` in it, and `/resources/`. Nothing of `master` and `uye-internal`.
+- What must happen before registration opens is now the checklist of stage 4E.
 - Stage 5: an administrator of uyepress must not come in through Google alone. README, "Google and existing accounts", says what the backend must check.
 - infra-observability and uye-gate build this image in their tests from a pinned commit. A newer pin needs the additional build context `turnstile-src`; `docker/docker-compose.yml` has it.
+
+## Stage 4D: offsite copies of the backups
+
+Status: merged: [infra-postgres#11](https://github.com/uye-ltd/infra-postgres/pull/11), [infra-ansible#27](https://github.com/uye-ltd/infra-ansible/pull/27). **Off until there is a storage.** Without its settings the backup container works as before.
+
+- `postgres-backup` can send every complete run, encrypted with `age`, to an S3 storage on another machine. The server can neither read nor delete the copies. infra-postgres [docs/offsite-backup.md](https://github.com/uye-ltd/infra-postgres/blob/main/docs/offsite-backup.md) has the key pair, the storage, the restore and the secrets that a restore needs besides the copy.
+- To switch it on: infra-ansible README, "Offsite copies of the Postgres backups".
+- The alert `PostgresOffsiteBackupOld` comes with infra-observability#15 and is silent while the copies are off.
+- Until then every account, passkey and code exists only on one machine. That does not stop the opening, but strangers will have accounts after the last step below.
+
+## Stage 4E: opening `auth` and `lexikon` to the internet
+
+Status: prepared, nothing is open. Every pull request below waits for the owner.
+
+| Pull request | What the merge does |
+|---|---|
+| [infra-observability#15](https://github.com/uye-ltd/infra-observability/pull/15) | alerts for mails, failed logins, Turnstile and offsite copies |
+| [infra-keycloak#14](https://github.com/uye-ltd/infra-keycloak/pull/14), this entry | the mail that confirms an address is repeated after two minutes at the earliest, not after 30 seconds; Keycloak restarts |
+| [lexikon#3](https://github.com/rwrotson/lexikon/pull/3) | the old password login is gone |
+| [infra-edge#23](https://github.com/uye-ltd/infra-edge/pull/23) | allow list and limits; both sites stay private |
+| [infra-edge#24](https://github.com/uye-ltd/infra-edge/pull/24) | opens the login and account pages of `uye` |
+| [infra-edge#25](https://github.com/uye-ltd/infra-edge/pull/25) | opens Lexikon |
+
+After every merge wait for `ok` of the group in `/run/uye-deploy/status.json`. A merge in infra-edge pauses all sites for some seconds, one here pauses logins for about a minute.
+
+### Checklist
+
+1. **Alerts:** merge infra-observability#15. Check: Grafana lists the rules, none of them fires. Alerts are only visible in Grafana; nobody gets a message.
+
+   Way back: revert.
+2. **This release:** merge infra-keycloak#14. Check: the group is `ok`, not `user sync failed`; the Grafana login works.
+
+   Way back: revert. Keycloak then keeps the longer pause, because the job deletes nothing.
+3. **Old password login:** merge lexikon#3. Check: login and logout in the browser; the macOS app looks up and saves a word, because its token does not change.
+
+   Way back: revert; no migration is involved. **The older backend accepts the old passwords and sessions again.** Once Lexikon is public, empty them first; the two statements are in `backend/docs/deployment.md` of Lexikon.
+4. **Limits:** merge infra-edge#23 with a merge commit, as usual there; after a squash the next two would conflict. Check on LAN and VPN: login, reset, every page of `https://auth.uye.rocks/realms/uye/account/`, Lexikon, the macOS app, Grafana and `/admin/`. Use it for some days, then look in the edge log for `403` and `429` under `/realms/uye/`, `/resources/` and on `lexikon`. A path that the allow list does not know works on LAN and would fail outside: those requests are in the log with `200`, so compare the paths with `auth.conf.template` after a new login page or a new Keycloak version.
+
+   Way back: revert, but only while both sites are private.
+5. **Keys:** steps 3 and 4 of stage 4C, for Turnstile and Google, with their checks. Without Turnstile do not go on: the reset page would be open to robots.
+
+   Way back: empty the public value and run `keycloak.yml`.
+6. **Privacy policy:** publish the text at a public address, put the address in `theme/src/login/site.ts` and release it. It needs at least: what is stored (address, time of consent, logins with the IP address for 30 days in Keycloak and in the logs), Brevo, Cloudflare Turnstile and Google as recipients, how to have an account deleted, a contact. Check: the words beside the checkbox and on the consent page are a link. Decide in the same release where the password is asked: README, "What a new user does".
+
+   Way back: revert.
+7. **Google app:** enter the home page and the privacy policy under Branding, then Audience, "Publish app". The scopes `openid` and `email` need no verification by Google, a logo would. Check: the login works with a Google account that is not yours.
+
+   Way back: "Back to testing".
+8. **DNS:** the table below. Check: `dig +short auth.uye.rocks @1.1.1.1` and the same for `lexikon` answer like `press`; on LAN and VPN nothing changes; from outside both sites answer `403`.
+
+   Way back: delete the records. They stay in caches for five minutes.
+9. **Login pages:** point infra-edge#24 at `main` (`gh pr edit 24 --base main`), take it out of draft, wait for green CI and merge it. Then the first list of "Checks from a mobile network".
+
+   Way back: revert it. The site is private again after the release; for a faster stop delete the DNS record too.
+10. **Lexikon:** the same with infra-edge#25 and the second list.
+
+    Way back: revert it.
+11. **Registration, last:** after some quiet days, one line in a release of its own: README, "Opening registration". Check from a mobile network: a new account by mail and one with Google end in Lexikon with the message about missing access, because the role `access` still comes only by invitation or by hand. Then watch the mails, failed logins and Turnstile refusals in Grafana for a week.
+
+    Way back: set the line back and release. Accounts that exist stay. Faster, until the release is through: switch "User registration" off in the console of `uye`.
+
+### DNS records
+
+The zone `uye.rocks` is at Cloudflare. The public records are made by hand in its dashboard; no repository and no program keeps them up to date. When the provider changes the address of the house, `press`, `navidrome`, `vpn` and these two must be changed together.
+
+| Type | Name | Content | Proxy status | TTL |
+|---|---|---|---|---|
+| `A` | `auth` | the address that `press` has | DNS only | Auto |
+| `A` | `lexikon` | the address that `press` has | DNS only | Auto |
+
+- **Not proxied.** Behind the proxy the edge would see the addresses of Cloudflare: the limits would hit everybody at once, and Keycloak would log and count the wrong address.
+- No `AAAA`: the house has no public IPv6 for these sites. The limits are ready for it.
+- **LAN and VPN need nothing.** Both names are in `wireguard_dnsmasq_internal_names` of infra-ansible, so LAN clients get `192.168.1.15` and VPN clients `10.0.0.1`. Keep them there: with the public address the admin console and the Grafana login would answer `403`. This happens to a device that asks another resolver, for example DNS over HTTPS in the browser.
+- The certificate covers both names already (`edge_cert_domains`), and the router forwards ports 80 and 443 for `press`.
+
+### Checks from a mobile network
+
+A phone without Wi-Fi and VPN, and a computer on its hotspot.
+
+`auth`:
+
+- `403`: `/`, `/admin/`, `/admin/master/console/`, `/realms/master/account/`, `/realms/uye-internal/account/`, `/realms/uye/.well-known/openid-configuration`, `/realms/uye/protocol/openid-connect/certs`, `/metrics`.
+- `/realms/uye/account/`: the login page has its fonts and colours; login with password, with a passkey and with Google; every page of the account console; sign out.
+- The password reset with the mail opened on the phone.
+- "Device activity" in the account console shows the public address of the phone, not one of the house.
+
+`lexikon`:
+
+- Login, words, a review, logout. A user without the role gets the message about missing access.
+- `/metrics` answers `403`; `curl https://lexikon.uye.rocks/api/v1/auth/me` answers `401`.
+- The macOS app on the hotspot looks up and saves a word.
+
+### Security review
+
+Checked on a real Keycloak behind the new edge configuration. In good order:
+
+- Login and reset give the same answer for known and unknown addresses, and the login takes the same time. Registration says that an address is taken, but only after Turnstile.
+- Redirects are exact, the login pages are never cached, cannot be framed by other sites, and their cookies are `Secure` and `HttpOnly` (one is readable by design: it holds a hash of the session). No page or header shows the version of Keycloak or nginx.
+- Lexikon has no WebSocket and no streaming. A signed-in user without the role gets `403` from every route of the API.
+
+Known and accepted, or open:
+
+- **Somebody who knows an address can lock its password and Google login.** Two wrong passwords within a second are enough for a minute, ten for longer, up to 15 minutes, and again after that. Passkeys and open sessions keep working (tested). Recommend a passkey; the alternative is a weaker protection against guessing.
+- **Mails to a stranger.** One solved Turnstile creates one account, which can repeat the mail every two minutes for as long as the login page is valid. The edge allows about one such request a minute and address, the relay 60 mails an hour in total, and at that point nobody gets a mail. A limit per recipient in `uye-mail` would help here; it does not exist.
+- Keycloak trusts forwarding headers from every container on its networks (`KC_PROXY_TRUSTED_ADDRESSES` is not set). From outside they cannot be forged, the edge overwrites them.

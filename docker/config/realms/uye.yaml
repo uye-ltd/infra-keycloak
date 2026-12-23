@@ -283,6 +283,15 @@ requiredActions:
     enabled: true
     defaultAction: false
     priority: 20
+  # Anybody can register the address of a stranger. Keycloak would repeat the mail every 30 seconds.
+  - alias: VERIFY_EMAIL
+    name: Verify Email
+    providerId: VERIFY_EMAIL
+    enabled: true
+    defaultAction: false
+    priority: 50
+    config:
+      emailResendCooldownSeconds: "120"
   - alias: webauthn-register-passwordless
     name: Webauthn Register Passwordless
     providerId: webauthn-register-passwordless
