@@ -18,7 +18,7 @@ interrupt() {
 }
 
 step 'build and start'
-compose --profile job build --quiet
+build
 compose up -d --wait >/dev/null 2>&1
 
 step 'runtime contract'
@@ -54,6 +54,7 @@ grep -q 'temporary account removed' "$tmp/job.log" || fail 'temporary account wa
 check temporary-gone
 check config-works
 check settings
+check without-keys
 
 step 'human admin is created once'
 quiet_job create-admin
@@ -91,6 +92,7 @@ check mfa
 check password-grant
 check registration
 check uye-login
+check own-address
 check lexikon-client
 check verify-email
 check reset
@@ -113,8 +115,11 @@ job() { compose run --rm -T config "$@"; }
 invite again 'invitation sent'
 invite finished 'can log in already, no mail sent'
 check invite-seed
-export UYE_INVITE_EMAIL=password-only@example.com
-invite password-only 'invitation sent'
+export UYE_INVITE_EMAIL=squatter@example.com
+invite squatter 'removed the account with this address, which was never verified'
+for UYE_INVITE_EMAIL in member@example.com google-only@example.com; do
+  invite "${UYE_INVITE_EMAIL%@*}" 'can log in already, no mail sent'
+done
 UYE_INVITE_EMAIL=disabled@example.com refused invite
 grep -q 'the user is disabled, left unchanged' "$tmp/job.log" || fail 'a disabled user was not reported'
 check invited disabled
@@ -122,8 +127,60 @@ compose stop mailpit >/dev/null 2>&1
 UYE_INVITE_EMAIL=no-mail@example.com refused invite
 grep -q 'could not send the mail' "$tmp/job.log" || fail 'a lost mail was not reported'
 compose up -d --wait mailpit >/dev/null 2>&1
+sleep 10 # Java remembers for that long that the name uye-mail did not exist
 export UYE_INVITE_EMAIL=no-mail@example.com
 invite no-mail 'invitation sent'
+
+step 'Turnstile and Google switched on'
+TURNSTILE_SITE_KEY=only-one refused apply
+grep -q 'missing environment variable: TURNSTILE_SECRET_KEY' "$tmp/job.log" || fail 'half of the Turnstile keys was not reported'
+GOOGLE_CLIENT_SECRET=only-one refused apply
+grep -q 'missing environment variable: GOOGLE_CLIENT_ID' "$tmp/job.log" || fail 'half of the Google keys was not reported'
+# shellcheck disable=SC2016
+TURNSTILE_SITE_KEY='"$(env:PATH)' TURNSTILE_SECRET_KEY=x refused apply
+grep -q 'TURNSTILE_SITE_KEY has unexpected characters' "$tmp/job.log" || fail 'a malformed key was not reported'
+turnstile_on
+quiet_job apply
+grep -q 'Google: off' "$tmp/job.log" || fail 'Google is on without its keys'
+google_on
+quiet_job apply
+check snapshot "$tmp/before.json"
+quiet_job apply
+check snapshot "$tmp/after.json"
+diff -u "$tmp/before.json" "$tmp/after.json" || fail 'apply with the keys is not idempotent'
+echo '  ok: half a pair and a malformed key are refused, one feature works without the other, apply is idempotent'
+check turnstile-reset
+check google-closed
+
+step 'open registration'
+keyless() { TURNSTILE_SITE_KEY='' TURNSTILE_SECRET_KEY='' with_realm "$open_registration" "$@"; }
+check snapshot "$tmp/before.json"
+for command in apply bootstrap; do
+  if keyless "$command"; then fail "$command opened the registration without Turnstile"; fi
+  grep -q 'registration is on, so TURNSTILE_SITE_KEY' "$tmp/job.log" || fail 'unclear message without Turnstile'
+done
+check snapshot "$tmp/after.json"
+diff -u "$tmp/before.json" "$tmp/after.json" || fail 'the refused run changed something'
+echo '  ok: the job refuses to open the registration without Turnstile and changes nothing'
+with_realm "$open_registration" apply
+check registration-open
+check snapshot "$tmp/before.json"
+if keyless apply; then fail 'the job accepted that the keys are gone'; fi
+check snapshot "$tmp/after.json"
+diff -u "$tmp/before.json" "$tmp/after.json" || fail 'Turnstile was switched off while the registration is on'
+echo '  ok: when the keys disappear later, the job fails and Turnstile stays'
+with_realm "$open_registration; $password_on_page" apply
+check registration-password
+quiet_job apply
+check registration
+TURNSTILE_SECRET_KEY="$(secret)" GOOGLE_CLIENT_SECRET="$(secret)" quiet_job apply
+check rotated-keys
+compose stop outside >/dev/null 2>&1
+quiet_job apply
+check turnstile-down
+TURNSTILE_SITE_KEY='' TURNSTILE_SECRET_KEY='' GOOGLE_CLIENT_ID='' GOOGLE_CLIENT_SECRET='' quiet_job apply
+check without-keys
+compose up -d --wait outside >/dev/null 2>&1
 
 step 'restart'
 compose restart keycloak >/dev/null 2>&1
@@ -134,10 +191,17 @@ grep -q 'type="LOGIN"' "$tmp/keycloak.log" || fail 'successful logins are not lo
 grep -q 'operationType="CREATE"' "$tmp/keycloak.log" || fail 'admin events are not logged'
 job apply > "$tmp/job.log" 2>&1
 for name in KC_DB_PASSWORD KC_BOOTSTRAP_ADMIN_CLIENT_SECRET UYE_CONFIG_CLIENT_SECRET GRAFANA_CLIENT_SECRET \
-  LEXIKON_CLIENT_SECRET; do
+  LEXIKON_CLIENT_SECRET TURNSTILE_SECRET_KEY GOOGLE_CLIENT_SECRET; do
   if grep -qF "${!name}" "$tmp/keycloak.log" "$tmp/job.log"; then fail "$name is in a log"; fi
 done
 echo '  ok: login and admin events are logged, secrets are not'
+[ "$(grep -c 'Turnstile refused: ' "$tmp/keycloak.log")" -gt 10 ] || fail 'refusals of Turnstile are not logged'
+if grep 'rocks.uye.keycloak' "$tmp/keycloak.log" | grep -qE '@|success|192\.0\.2'; then fail 'a refusal logs too much'; fi
+check console-export "$tmp/export.json"
+for name in TURNSTILE_SECRET_KEY GOOGLE_CLIENT_SECRET; do
+  if grep -qF "${!name}" "$tmp/export.json"; then fail "$name is in what the console shows"; fi
+done
+echo '  ok: refusals are logged without personal data, the keys are not in the console, the export and admin events'
 
 step 'recovery with a new uye-config secret'
 compose stop keycloak >/dev/null 2>&1

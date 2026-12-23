@@ -5,7 +5,7 @@ import os
 import re
 import sys
 import time
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from keycloak_client import INTERNAL, PUBLIC, Admin, Browser, Passkey, Totp, claims, http_request, mails, token_request
 
@@ -195,7 +195,8 @@ def manual_survives():
 
 def drift():
     """Weaken declared settings by hand; the next apply must put them back."""
-    config("PUT", "uye", {"registrationAllowed": True, "accessTokenLifespan": 999, "emailTheme": "keycloak"})
+    config("PUT", "uye", {"registrationAllowed": True, "editUsernameAllowed": True, "accessTokenLifespan": 999,
+                          "emailTheme": "keycloak"})
     config("PUT", INTERNAL_REALM, {"browserFlow": "browser", "resetCredentialsFlow": "reset credentials",
                                    "verifyEmail": False})
     config("PUT", "uye", {"smtpServer": {"host": "evil.example", "from": "x@evil.example"}})
@@ -415,11 +416,20 @@ def link(address, number):
     return re.search(re.escape(PUBLIC) + r"/realms/\S+/login-actions/action-token\?\S+", found[0]["Text"]).group(0)
 
 
-def request_reset(realm, username):
-    """Open "Forgot password?" from the login page and ask for the link."""
+def reset_page(realm):
+    """Open "Forgot password?" from the login page."""
     browser = account_login(realm)
-    browser.open(browser.forms["kc-form-login"]["action"].replace("/authenticate", "/reset-credentials"))
-    return browser.submit("kc-reset-password-form", username=username)
+    return browser.open(browser.forms["kc-form-login"]["action"].replace("/authenticate", "/reset-credentials"))
+
+
+def proceed(browser):
+    """Press "Click here to proceed", which Keycloak shows for a link opened in another browser."""
+    onwards = re.search(r'href="([^"]+action-token[^"]+)"', browser.text)
+    return browser.open(onwards.group(1).replace("&amp;", "&")) if onwards and not browser.code else browser
+
+
+def request_reset(realm, username, **fields):
+    return reset_page(realm).submit("kc-reset-password-form", username=username, **fields)
 
 
 def mail_browser(realm):
@@ -499,9 +509,7 @@ def verify_email():
     create_user("uye", name, emailVerified=False)
     browser = account_login("uye").password(name, PASSWORD)
     expect(browser.code is None, "uye: an unverified address stops the login")
-    browser.open(link(name, 1))
-    if "kc-info-message" in browser.text and not browser.code:  # "Click here to proceed"
-        browser.open(re.search(r'href="([^"]+action-token[^"]+)"', browser.text).group(1).replace("&amp;", "&"))
+    proceed(browser.open(link(name, 1)))
     expect(config("GET", f"uye/users/{config.user_id('uye', name)}")["emailVerified"], "uye: the link verifies the address")
     expect(account_login("uye").password(name, PASSWORD).code, "uye: then the login completes")
 
@@ -513,7 +521,7 @@ def has_access(name):
 
 def accept_invitation(browser, password=PASSWORD):
     """From the opened link through "Click here to proceed" and the forms to the last page."""
-    browser.open(re.search(r'href="([^"]+action-token[^"]+)"', browser.text).group(1).replace("&amp;", "&"))
+    proceed(browser)
     if password:
         change_password(browser, password)
     expect(browser.code is None and 'href="https://lexikon.uye.rocks/"' in browser.text,
@@ -529,8 +537,26 @@ def lexikon_roles(name, password=PASSWORD):
 
 def invite_seed():
     """Accounts that existed before their invitation."""
-    create_user("uye", "password-only@example.com", emailVerified=False)
     create_user("uye", "disabled@example.com", enabled=False)
+    create_user("uye", "member@example.com")
+    link_google("member@example.com")
+    create_user("uye", "google-only@example.com", credentials=[])
+    link_google("google-only@example.com")
+    # Somebody else came first with this address and gave the account everything they could.
+    credential = lambda kind, secret, **data: {"type": kind, "secretData": json.dumps(secret), "credentialData": json.dumps(data)}
+    user = create_user("uye", "squatter@example.com", emailVerified=False, credentials=[
+        {"type": "password", "value": "password-of-a-squatter", "temporary": False},
+        credential("otp", {"value": "x"}, subType="totp", digits=6, period=30, algorithm="HmacSHA1"),
+        credential("webauthn-passwordless", {}, credentialId="x")])
+    link_google("squatter@example.com")
+    found = {c["type"] for c in config("GET", f"uye/users/{user}/credentials")}
+    expect(found == {"password", "otp", "webauthn-passwordless"} and identities("squatter@example.com"),
+           "invite: a stranger prepared an account with a password, TOTP, a passkey and Google")
+
+
+def link_google(name):
+    config("POST", f"uye/users/{config.user_id('uye', name)}/federated-identity/google",
+           {"identityProvider": "google", "userId": f"google-{name}", "userName": name})
 
 
 def invited():
@@ -547,6 +573,10 @@ def invited():
         expect(token["exp"] - token["iat"] == 3 * 86400, "invite: the link works for 3 days")
     elif step == "again":
         url = link(new, 2)
+        older = re.search(r"https://\S+/action-token\?\S+", mails(new)[1]["Text"]).group(0)
+        browser = mail_browser("uye").open(older)
+        expect("action-token" not in browser.text and not account(new)["emailVerified"],
+               "invite: a repeated invitation replaces the first, whose link does nothing")
         browser = mail_browser("uye").open(url)
         accept_invitation(browser)
         expect(account(new)["emailVerified"], "invite: opening the link verified the address, nobody asked for a name")
@@ -555,12 +585,22 @@ def invited():
         expect("kc-passwd-update-form" not in browser.forms and "action-token" not in browser.text, "invite: the link works once")
     elif step == "finished":
         expect(len(mails(new)) == 2 and lexikon_roles(new) == ["access"], "invite: no third mail, the password still works")
-    elif step == "password-only":
-        name = "password-only@example.com"
-        expect(not account(name)["emailVerified"] and has_access(name), "invite: a repeated invitation verifies nothing by itself")
-        accept_invitation(mail_browser("uye").open(link(name, 1)), password=None)
-        expect(account(name)["emailVerified"] and lexikon_roles(name) == ["access"],
-               "invite: a user with a password only verifies the address and keeps the password")
+    elif step == "squatter":
+        name, stolen = "squatter@example.com", "password-of-a-squatter"
+        user = account(name)
+        expect(not user["emailVerified"] and has_access(name) and not identities(name)
+               and not config("GET", f"uye/users/{user['id']}/credentials"),
+               "invite: nothing of an account with an unverified address survives")
+        waiting = account_login("uye").password(name, stolen)
+        accept_invitation(mail_browser("uye").open(link(name, 1)))
+        expect(account(name)["emailVerified"] and lexikon_roles(name) == ["access"], "invite: the invited person gets in")
+        expect(account_login("uye").password(name, stolen).code is None and waiting.open(waiting.url).code is None,
+               "invite: the password of the stranger does not work")
+    elif step in ("member", "google-only"):
+        name = f"{step}@example.com"
+        expect(has_access(name) and identities(name) and not mails(name), f"invite: {step} keeps the logins and gets no mail")
+        if step == "member":
+            expect(lexikon_roles(name) == ["access"], "invite: a member keeps the password")
     elif step == "disabled":
         expect(not account("disabled@example.com")["enabled"] and not has_access("disabled@example.com")
                and not mails("disabled@example.com"), "invite: a disabled user stays disabled, without access or mail")
@@ -583,6 +623,44 @@ def uye_login():
             expect(": 400 " in str(error), f"uye: a password {reason} is refused")
         else:
             raise AssertionError(f"password {reason} was accepted")
+
+
+def settled(name):
+    """The account still has this username and this verified address."""
+    user = config.user_id("uye", name) and config("GET", f"uye/users/{config.user_id('uye', name)}")
+    return bool(user) and user.get("email") == name and user["emailVerified"]
+
+
+def own_address():
+    """`invite` deletes an account whose address is not verified, because nobody has ever logged in to it. So whoever
+    has logged in must have no way back into that state. google_closed() has the ways through Google."""
+    name, other = "settled@example.com", "elsewhere@example.com"
+    create_user("uye", name)
+    token = account_login("uye").password(name, PASSWORD).redeem("uye", "account-console", "")[1]["access_token"]
+
+    def account(method, query="", body=None):
+        return http_request(method, f"{PUBLIC}/realms/uye/account/{query}", {
+            "Authorization": "Bearer " + token, "Accept": "application/json", "Content-Type": "application/json"},
+            None if body is None else json.dumps(body))
+    profile = json.loads(account("GET", "?userProfileMetadata=true")[2])
+    fields = {a["name"]: a["readOnly"] for a in profile.pop("userProfileMetadata")["attributes"]}
+    expect(fields["username"] and fields["email"], "own address: the account pages show it as read-only")
+    expect(account("POST", body=profile)[0] == 204, "own address: the account API accepts an unchanged profile")
+    for change in ({"email": other}, {"username": other}, {"email": other, "username": other}, {"email": ""},
+                   {"emailVerified": False}, {"attributes": {"email": [other], "emailVerified": ["false"]}}):
+        status = account("POST", body={**profile, **change})[0]
+        if status not in (204, 400) or not settled(name):
+            raise AssertionError(f"own address: changed by POST {change}, status {status}")
+    print("  ok: own address: the account API does not change it or its state")
+    # Every action the realm knows, so one that a newer Keycloak adds or switches on is tried too.
+    actions = [action["alias"] for action in config("GET", "uye/authentication/required-actions")]
+    for action in actions:
+        browser = account_login("uye", kc_action=action).password(name, PASSWORD)
+        for form in list(browser.forms)[:1]:
+            browser.submit(form, email=other, username=other, emailVerified="false")
+        if not settled(name) or mails(other):
+            raise AssertionError(f"own address: changed by kc_action={action}, or a mail went to the new one")
+    expect({"UPDATE_PROFILE", "UPDATE_EMAIL"} <= set(actions), "own address: no action on the login pages changes it either")
 
 
 def lexikon_client():
@@ -622,6 +700,277 @@ def lexikon_client():
     status, answer = token_request("uye", {"grant_type": "client_credentials", "client_id": "lexikon",
                                            "client_secret": os.environ["LEXIKON_CLIENT_SECRET"]})
     expect(status in (400, 401) and "access_token" not in answer, "lexikon: the client gets no token without a user")
+
+
+# --- Turnstile, registration and Google ------------------------------------------------------
+
+CLOUDFLARE = "https://challenges.cloudflare.com"
+
+
+def turnstile(page, **answer):
+    """What the box on the page sends. tests/outside.py answers siteverify with the content of the token."""
+    return {"cf-turnstile-response": json.dumps(
+        {"success": True, "hostname": urlsplit(PUBLIC).hostname, "action": page, **answer})}
+
+
+def refused_tokens(page):
+    other = "reset" if page == "register" else "register"
+    return {"no token": {}, "an empty token": {"cf-turnstile-response": ""},
+            "an unknown token": {"cf-turnstile-response": "forged"},
+            "a token too long": turnstile(page, padding="x" * 2048),
+            "a used token": turnstile(page, success=False, **{"error-codes": ["timeout-or-duplicate"]}),
+            "another hostname": turnstile(page, hostname="evil.example"),
+            "another page": turnstile(page, action=other),
+            "no hostname and action, as with Cloudflare's test keys": turnstile(page, hostname=None, action=None),
+            "a failure at Cloudflare": turnstile(page, status=500)}
+
+
+def words(browser):
+    """A page without the addresses, tags and codes that differ between two requests."""
+    text = re.sub(r"[\w.-]+@example\.com", "ADDRESS", browser.text)
+    return re.sub(r"\s+", " ", re.sub(r'https?://[^\s"<]+|/realms/[^\s"<]+|"[\w+/-]{22,64}"', "CODE", text))
+
+
+def has_box(browser):
+    """Both the script and the permission for the frame, or neither."""
+    script = f'src="{CLOUDFLARE}/turnstile/v0/api.js"' in browser.text
+    frame = CLOUDFLARE in browser.headers.get("Content-Security-Policy", "")
+    if script != frame:
+        raise AssertionError(f"Turnstile: script {script}, frame {frame} at {browser.url}")
+    return script
+
+
+def attribute(name):
+    return config("GET", f"uye/users/{config.user_id('uye', name)}").get("attributes", {})
+
+
+def consent_is_new(name):
+    accepted = attribute(name).get("terms_and_conditions", ["0"])[0]
+    return abs(time.time() - int(accepted)) < 60
+
+
+def registration_page(realm="uye"):
+    browser = account_login(realm)
+    return browser.open(browser.forms["kc-form-login"]["action"].replace("/authenticate", "/registration"))
+
+
+def register(name, **fields):
+    return registration_page().submit("kc-register-form", **{
+        "email": name, "termsAccepted": "on", **turnstile("register"), **fields})
+
+
+def without_keys():
+    """Nothing is visible, and a registration opened by hand still lets nobody in."""
+    expect("broker/google" not in account_login("uye").text, "no keys: the login page has no Google button")
+    browser = account_login("uye")
+    query = urlsplit(browser.forms["kc-form-login"]["action"]).query
+    browser.open(f"{PUBLIC}/realms/uye/broker/google/login?{query}")
+    expect(browser.url.startswith(PUBLIC) and browser.status >= 400, "no keys: the address of the Google login is refused")
+    expect(not has_box(reset_page("uye")), "no keys: the reset page is as before")
+    config("PUT", "uye", {"registrationAllowed": True})
+    register("no-keys@example.com")
+    config("PUT", "uye", {"registrationAllowed": False})
+    expect(not config.user_id("uye", "no-keys@example.com"),
+           "no keys: registration opened by hand in the console creates no account")
+
+
+def turnstile_reset():
+    config.user_id("uye","robot@example.com") or create_user("uye", "robot@example.com")
+    page = reset_page("uye")
+    expect(has_box(page) and page.headers["Content-Security-Policy"].count("https:") == 1,
+           "reset: Turnstile is on the page, and its frame is the only foreign one allowed")
+    expect(not has_box(account_login("uye")) and not has_box(reset_page(INTERNAL_REALM)),
+           "reset: Turnstile is not on the login page and not in uye-internal")
+    for reason, token in refused_tokens("reset").items():
+        known, unknown = (request_reset("uye", name, **token) for name in ("robot@example.com", "nobody@example.com"))
+        expect(all("check for robots did not succeed" in page.text and "kc-reset-password-form" in page.forms and has_box(page)
+                   for page in (known, unknown)) and words(known) == words(unknown),
+               f"reset: {reason} is refused with a message, the same for every address")
+    page = request_reset("uye", "", **turnstile("reset"))
+    expect("kc-reset-password-form" in page.forms and has_box(page), "reset: without an address the page and Turnstile stay")
+    expect(not mails("robot@example.com"), "reset: a refused request sends no mail")
+    known, unknown = (request_reset("uye", name, **turnstile("reset")) for name in ("robot@example.com", "nobody@example.com"))
+    expect(words(known) == words(unknown) and "did not succeed" not in known.text and not mails("nobody@example.com"),
+           "reset: with Turnstile the answer is the same for a known and an unknown address")
+    browser = change_password(mail_browser("uye").open(link("robot@example.com", 1)), "another-horse-battery")
+    expect(browser.code is None, "reset: the link asks for no second check and opens no session")
+    expect(account_login("uye").password("robot@example.com", "another-horse-battery").code, "reset: the new password works")
+
+
+def turnstile_down():
+    create_user("uye", "down@example.com")
+    page = request_reset("uye", "down@example.com", **turnstile("reset"))
+    expect("check for robots did not succeed" in page.text and not mails("down@example.com"),
+           "reset: without a connection to Cloudflare the request is refused")
+
+
+def rotated_keys():
+    """After an apply with another secret, which tests/outside.py does not know."""
+    page = request_reset("uye", "nobody@example.com", **turnstile("reset"))
+    expect("check for robots did not succeed" in page.text, "reset: a changed secret key reaches Keycloak")
+    browser = google_login("rotated@example.com")
+    expect(browser.code is None and browser.status >= 400, "google: a changed client secret reaches Keycloak")
+
+
+def console_export():
+    """Everything an administrator can read about the keys, for stack.sh to search."""
+    executions = [e for flow in ("reset-credentials-mfa", "registration-turnstile")
+                  for e in config("GET", f"uye/authentication/flows/{flow}/executions")]
+    seen = [config("GET", f"uye/authentication/config/{e['authenticationConfig']}") for e in executions
+            if "authenticationConfig" in e]
+    seen += [config("GET", "uye/identity-provider/instances/google"), config("GET", "uye/admin-events?max=1000"),
+             config("POST", "uye/partial-export?exportClients=true&exportGroupsAndRoles=true")]
+    text = json.dumps(seen)
+    expect(text.count("turnstile.secret.key") >= 4 and os.environ["TURNSTILE_SITE_KEY"] in text
+           and os.environ["GOOGLE_CLIENT_ID"] in text, "the export and the admin events name the keys")
+    with open(sys.argv[2], "w", encoding="utf-8") as stream:
+        stream.write(text)
+
+
+def google_login(address, browser=None, **identity):
+    """Press the button and log in at Google, which returns to Keycloak with a code; see tests/outside.py."""
+    browser = browser or account_login("uye")
+    path = re.search(r'href="([^"]*/broker/google/login[^"]*)"', browser.text).group(1).replace("&amp;", "&")
+    return at_google(browser.open(PUBLIC + path if path.startswith("/") else path), address, **identity)
+
+
+def at_google(browser, address, **identity):
+    query = {k: v[0] for k, v in parse_qs(urlsplit(browser.url).query).items()}
+    if not browser.url.startswith("https://accounts.google.com/") or query["code_challenge_method"] != "S256" or (
+            query["redirect_uri"] != f"{PUBLIC}/realms/uye/broker/google/endpoint" or query["scope"] != "openid email"):
+        raise AssertionError(f"wrong request to Google: {browser.url}")
+    code = {"nonce": query["nonce"], "challenge": query["code_challenge"], "sub": f"google-{address}", "email": address,
+            "email_verified": True, "name": "Test User", "given_name": "Test", "family_name": "User", **identity}
+    return browser.open(query["redirect_uri"] + "?" + urlencode({"state": query["state"], "code": json.dumps(code)}))
+
+
+def identities(name):
+    return config("GET", f"uye/users/{config.user_id('uye', name)}/federated-identity")
+
+
+def link_with_password(browser, name, password):
+    browser.submit("kc-select-try-another-way-form")
+    execution = next(e["id"] for e in config("GET", "uye/authentication/flows/google-first-login/executions")
+                     if e.get("providerId") == "idp-username-password-form")
+    browser.submit("kc-select-credential-form", authenticationExecution=execution)
+    return browser.password(name, password)
+
+
+def google_closed():
+    """Google while registration is off: only a way into accounts that exist."""
+    count = config("GET", "uye/users/count")
+    browser = google_login("stranger@example.com")
+    expect("There is no account for this Google address" in browser.text and "kc-form-login" in browser.forms,
+           "google: without an account the visitor is back at the login page with a reason")
+    browser = google_login("nameless", browser=browser, email=None)
+    expect("There is no account for this Google address" in browser.text, "google: an identity without an address is refused")
+    expect(config("GET", "uye/users/count") == count, "google: no account was created while registration is off")
+
+    name = "linked@example.com"
+    create_user("uye", name)
+    expect(google_login(name, browser=browser).code is None and not identities(name),
+           "google: an account with this address is not linked by itself")
+    mail = proceed(mail_browser("uye").open(link(name, 1)))
+    expect(mail.code is None and not identities(name), "google: the mail opened elsewhere logs nobody in there")
+    browser.open(browser.url)
+    expect(browser.code and [(i["identityProvider"], i["userId"]) for i in identities(name)] == [("google", f"google-{name}")],
+           "google: after the link in the mail the first browser links the account and logs in")
+    expect(google_login(name).code, "google: then Google logs in")
+    expect(google_login(name, email="moved@example.com", email_verified=False).code and settled(name),
+           "google: another address at Google changes neither the link nor the address of the account")
+    expect(account_login("uye").password(name, PASSWORD).code, "google: the password still works")
+    status, _, _ = http_request("GET", f"{PUBLIC}/realms/uye/broker/google/token")
+    expect(status >= 400 and not config("GET", "uye/identity-provider/instances/google")["storeToken"],
+           "google: no token of Google is stored")
+
+    name = "connects@example.com"
+    create_user("uye", name)
+    browser = account_login("uye", kc_action="idp_link:google").password(name, PASSWORD)
+    at_google(browser.submit(None), name, email="another@example.com", email_verified=False)
+    expect(browser.code and identities(name) and settled(name),
+           "google: a user who links a Google account with another address keeps the own one")
+
+    name = "second@example.com"
+    user = create_user("uye", name)
+    browser = account_login("uye", kc_action="CONFIGURE_TOTP").password(name, PASSWORD)
+    app = finish_setup(browser)["totp"]
+    browser = google_login(name)
+    link_with_password(browser, name, "wrong-password-123")
+    expect(browser.code is None and not identities(name), "google: a wrong password links nothing")
+    config("DELETE", f"uye/attack-detection/brute-force/users/{user}")
+    browser.password(name, PASSWORD)
+    expect(browser.code is None and "kc-otp-login-form" in browser.forms, "google: the right password still asks for TOTP")
+    expect(google_login(name).code is None, "google: giving up there and coming back is no way around TOTP")
+    for _ in range(2):
+        browser = google_login(name)
+        if "kc-otp-login-form" not in browser.forms:
+            link_with_password(browser, name, PASSWORD)
+        expect(browser.code is None and "kc-otp-login-form" in browser.forms, "google: a login asks for TOTP")
+        expect(browser.submit("kc-otp-login-form", otp=app.code()).code, "google: Google and TOTP complete the login")
+
+    name = "squatted@example.com"
+    create_user("uye", name, emailVerified=False)
+    google_login(name)
+    expect(not config("GET", f"uye/users/{config.user_id('uye', name)}/credentials"),
+           "google: the password of an account that was never verified does not survive")
+
+
+def registration_open():
+    page = registration_page()
+    fields = set(re.findall(r'<input[^>]*\bname="([^"]+)"', page.text)) - {"credentialId"}
+    expect(fields == {"email", "termsAccepted"} and has_box(page), "register: email, consent and Turnstile, nothing else")
+    for realm in ("master", INTERNAL_REALM):
+        expect("kc-register-form" not in registration_page(realm).forms, f"{realm}: registration stays closed")
+    create_user("uye", "taken@example.com")
+    for reason, token in refused_tokens("register").items():
+        page, taken = (registration_page().submit("kc-register-form", email=name, termsAccepted="on", **token)
+                       for name in ("robot-2@example.com", "taken@example.com"))
+        expect("check for robots did not succeed" in page.text and has_box(page) and words(page) == words(taken),
+               f"register: {reason} is refused and does not tell which address is taken")
+    page = registration_page().submit("kc-register-form", email="robot-2@example.com", **turnstile("register"))
+    expect("kc-register-form" in page.forms and has_box(page), "register: without consent the page and Turnstile stay")
+    expect(not config.user_id("uye", "robot-2@example.com"), "register: none of this created an account")
+
+    name = "newcomer@example.com"
+    browser = register(name)
+    user = config("GET", f"uye/users/{config.user_id('uye', name)}")
+    expect(browser.code is None and not user["emailVerified"] and not config("GET", f"uye/users/{user['id']}/credentials"),
+           "register: the account waits for its address, without a password")
+    expect(consent_is_new(name), "register: the time of consent is stored")
+    mail = proceed(mail_browser("uye").open(link(name, 1)))
+    if "kc-passwd-update-form" in mail.forms:
+        change_password(mail, PASSWORD)
+    expect(account_login("uye").password(name, PASSWORD).code, "register: after the mail and the new password the login works")
+    browser.open(browser.url)
+    expect(browser.code is None, "register: the browser that registered is not logged in by a mail opened elsewhere")
+
+    name = "googler@example.com"
+    browser = google_login(name)
+    expect(browser.code is None and "terms_and_conditions" not in attribute(name), "google: a new account is asked for consent")
+    browser.submit(None, accept="Yes")
+    expect(consent_is_new(name) and browser.code is None, "google: the time of consent is stored, then the address is checked")
+    browser.open(link(name, 1))
+    expect(browser.code, "google: after the mail the login completes")
+    user = config("GET", f"uye/users/{config.user_id('uye', name)}")
+    expect(user["emailVerified"] and not {"firstName", "lastName"} & set(user), "google: no name is stored")
+    browser = google_login("undecided@example.com")
+    browser = google_login("undecided@example.com")
+    expect(browser.code is None and "terms_and_conditions" not in attribute("undecided@example.com"),
+           "google: consent cannot be skipped by logging in again")
+
+
+def registration_password():
+    """The other way: the password on the registration page."""
+    name = "one-page@example.com"
+    page = registration_page()
+    expect('name="password"' in page.text, "register: with the switch the page asks for the password")
+    page.submit("kc-register-form", email=name, termsAccepted="on", **turnstile("register"),
+                **{"password": "short", "password-confirm": "short"})
+    expect(not config.user_id("uye", name), "register: the password policy applies")
+    browser = register(name, **{"password": PASSWORD, "password-confirm": PASSWORD})
+    expect(browser.code is None, "register: the address is confirmed first")
+    browser.open(link(name, 1))
+    expect(browser.code and account_login("uye").password(name, PASSWORD).code, "register: then the password works")
 
 
 def human_admin():

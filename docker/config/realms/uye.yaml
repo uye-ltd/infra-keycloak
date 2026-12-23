@@ -1,11 +1,15 @@
-# Public realm for applications. Registration opens last, in stage 4.
+# Public realm for applications.
 realm: uye
 enabled: true
 displayName: UYE
+# `true` opens registration, also through Google; see README, Registration. The job refuses `true`
+# without the Turnstile keys.
 registrationAllowed: false
 registrationEmailAsUsername: true
 loginWithEmailAllowed: true
 duplicateEmailsAllowed: false
+# The address belongs to the account for good. `true` would let users change it and so lose the
+# verified state, and `invite` deletes accounts that do not have it; tests/checks.py, own_address.
 editUsernameAllowed: false
 verifyEmail: true
 resetPasswordAllowed: true # resetCredentialsFlow below keeps the second factor
@@ -102,8 +106,10 @@ adminEventsEnabled: true
 adminEventsDetailsEnabled: true
 
 # The built-in browser flow already offers passkeys and asks for TOTP when the user set it up.
-# The reset flow is the same as in the other realms; tests/lint_realms.py compares them.
+# The reset flow is the same as in the other realms except for Turnstile; tests/lint_realms.py
+# compares them.
 resetCredentialsFlow: reset-credentials-mfa
+registrationFlow: registration-turnstile
 
 authenticationFlows:
   # The link in the email replaces the password only, never the second factor: an account that has
@@ -115,7 +121,9 @@ authenticationFlows:
     topLevel: true
     builtIn: false
     authenticationExecutions:
-      - authenticator: reset-credentials-choose-user
+      # The job sets the step with Turnstile when it has the keys.
+      - authenticator: $(env:RESET_FIRST_STEP:-reset-credentials-choose-user)
+        authenticatorConfig: reset-turnstile
         requirement: REQUIRED
         priority: 10
       - authenticator: reset-credential-email
@@ -148,13 +156,133 @@ authenticationFlows:
         requirement: ALTERNATIVE
         priority: 40
 
+  # Turnstile stays required without keys and then refuses everybody.
+  - alias: registration-turnstile
+    description: Email, consent and Turnstile; the address is confirmed by mail
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: registration-page-form
+        flowAlias: registration-turnstile-form
+        authenticatorFlow: true
+        requirement: REQUIRED
+        priority: 10
+  - alias: registration-turnstile-form
+    description: The registration page
+    providerId: form-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: registration-user-creation
+        requirement: REQUIRED
+        priority: 10
+      - authenticator: registration-password-action
+        authenticatorConfig: registration-password
+        requirement: REQUIRED
+        priority: 20
+      - authenticator: uye-registration-turnstile
+        authenticatorConfig: registration-turnstile
+        requirement: REQUIRED
+        priority: 30
+      - authenticator: registration-terms-and-conditions
+        requirement: REQUIRED
+        priority: 40
+
+  # The first login with a Google account that is not linked yet.
+  - alias: google-first-login
+    description: Stop unknown addresses while registration is off, then create or link an account
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: uye-idp-registration
+        requirement: REQUIRED
+        priority: 10
+      - flowAlias: google-account
+        authenticatorFlow: true
+        requirement: REQUIRED
+        priority: 20
+  - alias: google-account
+    description: Create an account, or link the one that has this address
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: uye-idp-create-user
+        requirement: ALTERNATIVE
+        priority: 10
+      - flowAlias: google-link
+        authenticatorFlow: true
+        requirement: ALTERNATIVE
+        priority: 20
+  - alias: google-link
+    description: The link from the mail or the password proves that the account is theirs
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: idp-email-verification
+        requirement: ALTERNATIVE
+        priority: 10
+      - authenticator: idp-username-password-form
+        requirement: ALTERNATIVE
+        priority: 20
+
+  # After every login with Google. Google replaces the password and nothing more.
+  - alias: google-post-login
+    description: Ask for TOTP when the user set it up, as after a password
+    providerId: basic-flow
+    topLevel: true
+    builtIn: false
+    authenticationExecutions:
+      # A flow with nothing but a condition fails when the condition does not apply.
+      - authenticator: allow-access-authenticator
+        requirement: REQUIRED
+        priority: 10
+      - flowAlias: google-second-factor
+        authenticatorFlow: true
+        requirement: CONDITIONAL
+        priority: 20
+  - alias: google-second-factor
+    description: TOTP
+    providerId: basic-flow
+    topLevel: false
+    builtIn: false
+    authenticationExecutions:
+      - authenticator: conditional-user-configured
+        requirement: REQUIRED
+        priority: 10
+      - authenticator: auth-otp-form
+        requirement: REQUIRED
+        priority: 20
+
 authenticatorConfig:
   - alias: reset-mfa-email
     config:
       force-login: "true"
       emailResendCooldownSeconds: "120"
+  - alias: reset-turnstile
+    config: &turnstile
+      turnstile.site.key: "$(env:TURNSTILE_SITE_KEY:-)"
+      turnstile.secret.key: "$(env:TURNSTILE_SECRET_KEY:-)"
+  - alias: registration-turnstile
+    config: *turnstile
+  - alias: registration-password
+    config:
+      # "false": the password is asked after the address is confirmed. "true": on the registration
+      # page; see README, Registration.
+      always_set_password_on_register_form: "false"
 
 requiredActions:
+  # The checkbox on the registration page and the page after the first login with Google. Keycloak
+  # stores the time of consent in the user attribute terms_and_conditions.
+  - alias: TERMS_AND_CONDITIONS
+    name: Terms and Conditions
+    providerId: TERMS_AND_CONDITIONS
+    enabled: true
+    defaultAction: false
+    priority: 20
   - alias: webauthn-register-passwordless
     name: Webauthn Register Passwordless
     providerId: webauthn-register-passwordless
@@ -167,6 +295,33 @@ requiredActions:
     enabled: false
     defaultAction: false
     priority: 70
+
+# Off until the job has the client ID and the secret.
+identityProviders:
+  - alias: google
+    displayName: Google
+    providerId: google
+    enabled: $(env:GOOGLE_ENABLED:-false)
+    # Google vouches only for its own mail domains, so Keycloak confirms every address itself.
+    trustEmail: false
+    storeToken: false
+    addReadTokenRoleOnCreate: false
+    linkOnly: false
+    firstBrokerLoginFlowAlias: google-first-login
+    postBrokerLoginFlowAlias: google-post-login
+    config:
+      clientId: "$(env:GOOGLE_CLIENT_ID:-unset)"
+      clientSecret: "$(env:GOOGLE_CLIENT_SECRET:-unset)"
+      defaultScope: openid email
+      issuer: https://accounts.google.com
+      validateSignature: "true"
+      useJwksUrl: "true"
+      # The ID token already has the address.
+      disableUserInfo: "true"
+      pkceEnabled: "true"
+      pkceMethod: S256
+      # FORCE would take over a changed address and the verified state; see editUsernameAllowed.
+      syncMode: IMPORT
 
 clients:
   # uye-gate logs users in for Lexikon and passes the access token on to its backend.
@@ -227,5 +382,3 @@ roles:
     lexikon:
       - name: access
         description: May use Lexikon; granted by hand
-
-# Stage 4 adds here: identityProviders with Google and the Turnstile registration flow.

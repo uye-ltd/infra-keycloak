@@ -9,7 +9,9 @@ const GRAFANA = { redirect_uri: 'https://grafana.uye.rocks/login/generic_oauth' 
 const COLOURS = ['color-contrast'];
 const account = { redirect_uri: `${KEYCLOAK}/realms/uye/account/` };
 
-test('Lexikon has its own page, without registration and Google', async ({ context }) => {
+test('Lexikon has its own page, without registration, Google and Turnstile', async ({
+  context,
+}) => {
   const visitor = await Visitor.arrive(context, 'lexikon');
   const { page } = visitor;
   await visitor.signIn('uye', 'lexikon', LEXIKON);
@@ -17,6 +19,9 @@ test('Lexikon has its own page, without registration and Google', async ({ conte
   await expect(page.getByRole('button', { name: 'Log in with a passkey' })).toBeVisible();
   await expect(page.getByText('Sign up')).toHaveCount(0);
   await expect(page.getByText('Google')).toHaveCount(0);
+  await visitor.follow('Forgot password?');
+  await visitor.see('Reset password', 'released-reset');
+  await expect(page.locator('.cf-turnstile')).toHaveCount(0);
   const source = await (await page.request.get(authorize('uye', 'lexikon', LEXIKON))).text();
   expect(source, 'nothing internal in the page source').not.toMatch(/uye-gate|"authSessionId"/);
 });
@@ -67,6 +72,7 @@ test('the account pages are in the style of UYE', async ({ context }) => {
   await visitor.fill('Password', PASSWORD);
   await visitor.press('Sign in');
   await expect(page.getByLabel(/Email/)).toHaveValue(email);
+  await expect(page.getByLabel(/Email/)).not.toBeEditable();
   await expect(page.locator('body')).toHaveCSS('font-family', /IBM Plex Sans Latin/);
   await expect(page.getByLabel(/First|Last/)).toHaveCount(0);
   await visitor.look('account-profile', ['dark'], COLOURS);

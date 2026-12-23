@@ -37,7 +37,7 @@ entrypoint = (ROOT / "docker/config/entrypoint.sh").read_text(encoding="utf-8")
 for name, realm in realms.items():
     for path, value in walk(realm):
         where = f"{name}: {'.'.join(path)}"
-        if re.search(r"secret$|password$|^privateKey$", path[-1], re.I) and not str(value).startswith("$(env:"):
+        if re.search(r"secret(\.key)?$|password$|^privateKey$", path[-1], re.I) and not str(value).startswith("$(env:"):
             fail(f"{where} must come from the environment")
         if path == ("smtpServer", "from"):
             if value != "no-reply@uye.rocks":
@@ -47,8 +47,8 @@ for name, realm in realms.items():
         for variable, default in re.findall(r"\$\(env:([A-Z_]+)(:-[^)]*)?\)", str(value)):
             if not default and not re.search(rf"require_secret .*\b{variable}\b", entrypoint):
                 fail(f"{where} uses {variable}, which entrypoint.sh does not require")
-    if realm["registrationAllowed"] is not False:
-        fail(f"{name}: registration must stay off until stage 4")
+    if name != "uye" and (realm["registrationAllowed"] is not False or realm.get("identityProviders")):
+        fail(f"{name}: accounts are created by hand and log in without another provider")
     for user in realm.get("users", []):
         if not user.get("serviceAccountClientId"):
             fail(f"{name}: only service accounts may be listed, not {user['username']}")
@@ -62,6 +62,14 @@ for name, realm in realms.items():
                 "attributes", {}).get("pkce.code.challenge.method") != "S256"):
             fail(f"{name}: {client['clientId']} needs PKCE S256 and fullScopeAllowed: false")
 
+# Only uye has Turnstile, and only when the job has the keys.
+first = next(flow for flow in realms["uye"]["authenticationFlows"]
+             if flow["alias"] == "reset-credentials-mfa")["authenticationExecutions"][0]
+if (first["authenticator"], first.pop("authenticatorConfig", None)) != (
+        "$(env:RESET_FIRST_STEP:-reset-credentials-choose-user)", "reset-turnstile"):
+    fail("uye: the reset must start with Turnstile")
+first["authenticator"] = "reset-credentials-choose-user"
+
 RESET = ("reset-credentials-mfa", "reset-mfa-challenge", "reset-mfa-email")
 reset = {name: [item for key in ("authenticationFlows", "authenticatorConfig") for item in realm[key]
                 if item["alias"] in RESET] for name, realm in realms.items()}
@@ -70,6 +78,30 @@ if len(reset["uye"]) != len(RESET) or any(part != reset["uye"] for part in reset
 for name, realm in realms.items():
     if realm.get("resetCredentialsFlow") != RESET[0]:
         fail(f"{name}: the reset flow must keep the second factor")
+
+steps = {flow["alias"]: [(step.get("authenticator"), step.get("flowAlias"), step["requirement"])
+                         for step in flow["authenticationExecutions"]]
+         for flow in realms["uye"]["authenticationFlows"]}
+if realms["uye"]["registrationFlow"] != "registration-turnstile" or steps["registration-turnstile"] != [
+        ("registration-page-form", "registration-turnstile-form", "REQUIRED")]:
+    fail("uye: the registration needs its own flow")
+for step in ("uye-registration-turnstile", "registration-terms-and-conditions"):
+    if (step, None, "REQUIRED") not in steps["registration-turnstile-form"]:
+        fail(f"uye: the registration needs {step}")
+for provider in realms["uye"]["identityProviders"]:
+    if provider["trustEmail"] is not False or provider["storeToken"] is not False:
+        fail(f"uye: {provider['alias']} must not vouch for addresses or keep tokens")
+    if steps[provider["firstBrokerLoginFlowAlias"]] != [
+            ("uye-idp-registration", None, "REQUIRED"), (None, "google-account", "REQUIRED")] or steps[
+            "google-account"] != [("uye-idp-create-user", None, "ALTERNATIVE"),
+                                  (None, "google-link", "ALTERNATIVE")] or steps[
+            "google-link"] != [("idp-email-verification", None, "ALTERNATIVE"),
+                               ("idp-username-password-form", None, "ALTERNATIVE")]:
+        fail(f"uye: {provider['alias']} must create accounts only while registration is on and link only after a proof")
+    if steps[provider["postBrokerLoginFlowAlias"]] != [
+            ("allow-access-authenticator", None, "REQUIRED"), (None, "google-second-factor", "CONDITIONAL")]:
+        fail(f"uye: {provider['alias']} must not skip the second factor")
+
 if "smtpServer" in realms["master"] or realms["master"]["resetPasswordAllowed"] or realms["master"]["verifyEmail"]:
     fail("master must not depend on mail")
 

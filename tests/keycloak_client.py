@@ -153,7 +153,7 @@ class Browser:
                     return self
                 method, data = "GET", None
                 continue
-            self.url, self.text, self.status = url, text, status
+            self.url, self.text, self.status, self.headers = url, text, status, received
             self.forms = Forms(text).forms
             return self
         raise AssertionError("redirect loop")

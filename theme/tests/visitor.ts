@@ -3,7 +3,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { type BrowserContext, expect, type Page } from '@playwright/test';
-import { KEYCLOAK, type Realm, SITE, type Theme } from './keycloak.ts';
+import { KEYCLOAK, type Realm, SECRETS, SITE, type Theme } from './keycloak.ts';
+import { CLOUDFLARE, cloudflare, google } from './outside.ts';
 
 export const SIZES = { phone: { width: 390, height: 844 }, desktop: { width: 1280, height: 800 } };
 const SCHEMES: Record<Theme, ('light' | 'dark')[]> = {
@@ -18,6 +19,10 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 export class Visitor {
   /** Requests to other hosts, errors in the console, errors in scripts. */
   readonly problems: string[] = [];
+  /** What Turnstile thinks of this visitor. */
+  human = true;
+  /** The account that the visitor picks at Google. */
+  google?: string;
 
   private constructor(
     readonly page: Page,
@@ -30,9 +35,15 @@ export class Visitor {
     await context.route(
       (url) => url.origin !== KEYCLOAK,
       async (route) => {
+        const { origin } = new URL(route.request().url());
+        const asked = /\/(registrations?|reset-credentials)\b/.test(page.url());
+        if (origin === CLOUDFLARE && asked) return cloudflare(route, visitor.human);
         visitor.problems.push(`request to ${route.request().url()}`);
         await route.abort();
       },
+    );
+    await context.route(/\/broker\/google\/login/, (route) =>
+      visitor.google ? google(route, visitor.google) : route.abort(),
     );
     page.on('console', (message) => {
       if (!['error', 'warning'].includes(message.type())) return;
@@ -64,7 +75,9 @@ export class Visitor {
   /** `rules`: only these rules of axe. */
   async look(name: string, schemes: ('light' | 'dark')[], rules?: string[]) {
     const { page } = this;
-    expect(await page.content(), `${name}: English only`).not.toMatch(/[\u0400-\u04FF]/);
+    const source = await page.content();
+    expect(source, `${name}: English only`).not.toMatch(/[\u0400-\u04FF]/);
+    for (const secret of SECRETS) expect(source, `${name}: no secret`).not.toContain(secret);
     await page.evaluate(() => document.fonts.ready);
     for (const colorScheme of schemes) {
       await page.emulateMedia({ colorScheme });

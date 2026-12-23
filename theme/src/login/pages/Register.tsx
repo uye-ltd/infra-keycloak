@@ -3,9 +3,8 @@
 import type { PageContext } from '../KcContext';
 import { usePage } from '../page';
 import { Screen } from '../Screen';
-import { PRIVACY_POLICY_URL } from '../site';
 import { Check, Field, Html, Link } from '../ui/controls';
-import { confirmPassword, NewPasswordField, Turnstile } from '../ui/forms';
+import { confirmPassword, Consent, NewPasswordField, Turnstile } from '../ui/forms';
 
 export default function Register({ kcContext }: { kcContext: PageContext<'register.ftl'> }) {
   const { t } = usePage();
@@ -45,25 +44,14 @@ export default function Register({ kcContext }: { kcContext: PageContext<'regist
                   autoFocus={passwordError}
                 />
               )}
-              <Turnstile siteKey={kcContext.turnstileSiteKey} />
+              <Turnstile page={kcContext} />
               {kcContext.termsAcceptanceRequired && (
                 <div>
                   <Check
                     id="termsAccepted"
                     name="termsAccepted"
                     aria-invalid={messagesPerField.existsError('termsAccepted') || undefined}
-                    label={
-                      <>
-                        {t('agree')}{' '}
-                        {PRIVACY_POLICY_URL ? (
-                          <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener">
-                            {t('privacyPolicy')}
-                          </a>
-                        ) : (
-                          t('privacyPolicy')
-                        )}
-                      </>
-                    }
+                    label={<Consent />}
                     required
                   />
                   {messagesPerField.existsError('termsAccepted') && (

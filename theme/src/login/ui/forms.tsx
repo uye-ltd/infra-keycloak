@@ -1,6 +1,7 @@
 /* Pieces of forms that several pages share. */
-import type { KcContext } from '../KcContext';
+import type { KcContext, WithTurnstile } from '../KcContext';
 import { usePage } from '../page';
+import { PRIVACY_POLICY_URL } from '../site';
 import { Button, Check, Field, Hidden } from './controls';
 
 /** The field for the user: an email where accounts have no other name, as in the realm uye. */
@@ -78,14 +79,32 @@ export function CancelAction() {
   );
 }
 
+/** What a new user agrees to, on the registration page or after the first login with Google. */
+export function Consent() {
+  const { t } = usePage();
+  return (
+    <>
+      {t('agree')}{' '}
+      {PRIVACY_POLICY_URL ? (
+        <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener">
+          {t('privacyPolicy')}
+        </a>
+      ) : (
+        t('privacyPolicy')
+      )}
+    </>
+  );
+}
+
 /** The place for Cloudflare Turnstile. The script comes from the provider that checks the answer. */
-export function Turnstile({ siteKey }: { siteKey?: string }) {
+export function Turnstile({ page }: { page: WithTurnstile }) {
   const { theme } = usePage();
-  if (!siteKey) return null;
+  if (!page.turnstileSiteKey) return null;
   return (
     <div
       className="cf-turnstile turnstile"
-      data-sitekey={siteKey}
+      data-sitekey={page.turnstileSiteKey}
+      data-action={page.turnstileAction}
       data-theme={theme === 'uye' ? 'dark' : 'auto'}
       data-language="en"
     />

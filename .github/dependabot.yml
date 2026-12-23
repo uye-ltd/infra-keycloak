@@ -23,6 +23,17 @@ updates:
       themes:
         patterns: ['*']
 
+  # The steps for Turnstile and Google. The image build sets the version of Keycloak.
+  - package-ecosystem: maven
+    directory: /providers/turnstile
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: 'org.keycloak:*'
+    groups:
+      turnstile:
+        patterns: ['*']
+
   # Patch releases only. A minor or major release migrates the database schema and is upgraded by
   # hand after a fresh backup; see README, Upgrades.
   - package-ecosystem: docker
@@ -44,7 +55,7 @@ updates:
 
   # Local and CI stack only.
   - package-ecosystem: docker-compose
-    directory: /docker
+    directories: [/docker, /tests]
     schedule:
       interval: weekly
     ignore:

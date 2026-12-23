@@ -122,6 +122,8 @@ export const { useI18n } = i18nBuilder
       mailSent: 'We sent a message to',
       mailOpen: 'Open the link in it to confirm your address. It works for 30 minutes.',
       mailSpam: 'No message? Look in your spam folder.',
+      linkMailOpen: 'Open the link in it to connect {0} to your account. It works for 30 minutes.',
+      linkMailElsewhere: 'Did you open it on another device? Then continue here.',
       sendAgain: 'Send again',
       profileTitle: 'Your account',
       profileLead: 'Nothing to fill in here.',
@@ -161,6 +163,7 @@ export const { useI18n } = i18nBuilder
       missingPasswordMessage: 'Enter a password',
       missingTotpMessage: 'Enter the code',
       missingTotpDeviceNameMessage: 'Enter a name for the device',
+      termsAcceptanceRequired: 'We need your consent',
       emailExistsMessage: 'This email already has an account',
       usernameExistsMessage: 'This email already has an account',
       invalidPasswordMinLengthMessage: 'Too short: at least {0} characters',
@@ -182,6 +185,20 @@ export const { useI18n } = i18nBuilder
       invalidCodeMessage: 'The page is out of date. Go back to the site and sign in again.',
       cookieNotFoundMessage:
         'The sign-in has expired, or cookies are turned off in the browser. Go back to the site and start again.',
+      federatedIdentityConfirmReauthenticateMessage:
+        'You already have an account. Enter its password to connect {0}.',
+      // {1} is the alias of the provider in lower case, so the name is written out.
+      confirmAccountLinking: 'Connect Google',
+      confirmAccountLinkingBody:
+        'Then the Google account {0} opens your account here. Do not continue if you did not ask for this.',
+      identityProviderLinkSuccessHeader: 'Done',
+      identityProviderLinkSuccess: 'Go back to the page where you started and continue there.',
+      identityProviderLinkConfirmedAlreadyMessageHeader: 'Done',
+      identityProviderLinkConfirmedAlreadyMessage: 'You have already confirmed this.',
+      identityProviderAlreadyLinkedMessage: 'This {0} account belongs to another account here.',
+      identityProviderUnexpectedErrorMessage: 'That did not work. Please try again.',
+      identityProviderAuthenticationFailedMessage: 'That did not work. Please try again.',
+      'access-denied-when-idp-auth': 'You cancelled the sign-in with {0}.',
       emailVerifiedMessageHeader: 'Done',
       emailVerifiedMessage: 'Your address is confirmed.',
       emailVerifiedAlreadyMessageHeader: 'Done',
@@ -211,6 +228,11 @@ export const { useI18n } = i18nBuilder
       'webauthn-passwordless-help-text': 'Use your fingerprint, face or PIN.',
       'recovery-authn-codes-display-name': 'Recovery code',
       'recovery-authn-codes-help-text': 'Enter one of the codes you saved.',
+
+      'idp-email-verification-display-name': 'Email',
+      'idp-email-verification-help-text': 'Open the link we sent you.',
+      'idp-username-password-form-display-name': 'Password',
+      'idp-username-password-form-help-text': 'Enter the password of your account.',
 
       'webauthn-registration-init-label': 'Passkey',
       'webauthn-registration-init-label-prompt': 'Name this passkey',

@@ -100,7 +100,9 @@ jobs:
         include:
           - image: keycloak
             context: docker/keycloak
-            build-contexts: themes=theme
+            build-contexts: |
+              themes=theme
+              turnstile-src=providers/turnstile
           - image: keycloak-config
             context: docker/config
 

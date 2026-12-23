@@ -4,7 +4,7 @@ import type { PageContext } from '../KcContext';
 import { usePage } from '../page';
 import { Screen } from '../Screen';
 import { ButtonLink, Html, Link, PostForm, Button } from '../ui/controls';
-import { CancelAction } from '../ui/forms';
+import { CancelAction, Consent } from '../ui/forms';
 
 export function CheckMail({ kcContext }: { kcContext: PageContext<'login-verify-email.ftl'> }) {
   const { t } = usePage();
@@ -40,6 +40,77 @@ export function CheckMail({ kcContext }: { kcContext: PageContext<'login-verify-
         foot: !kcContext.isAppInitiatedAction && (
           <Link href={url.loginRestartFlowUrl}>{t('backToSignIn')}</Link>
         ),
+      }}
+    />
+  );
+}
+
+/** Somebody came with Google, and an account with the same address exists already. */
+export function CheckLinkMail({
+  kcContext,
+}: {
+  kcContext: PageContext<'login-idp-link-email.ftl'>;
+}) {
+  const { t } = usePage();
+  const { brokerContext, idpAlias, url } = kcContext;
+  return (
+    <Screen
+      view={{
+        kind: 'info',
+        title: t('mailTitle'),
+        tab: t('messageTab'),
+        messages: 'errors',
+        notes: [
+          <>
+            {t('mailSent')} <b>{brokerContext.username}</b>. {t('linkMailOpen', idpAlias)}
+          </>,
+          t('linkMailElsewhere'),
+          t('mailSpam'),
+        ],
+        others: {
+          tab: t('messageTab'),
+          text: '',
+          items: [
+            // Keycloak has one address for both: it goes on after the link was opened, or sends it again.
+            <a key="on" className="btn p" href={url.loginAction}>
+              <span>{t('continue')}</span>
+            </a>,
+            <ButtonLink key="again" href={url.loginAction}>
+              {t('sendAgain')}
+            </ButtonLink>,
+          ],
+        },
+        foot: <Link href={url.loginRestartFlowUrl}>{t('backToSignIn')}</Link>,
+      }}
+    />
+  );
+}
+
+/** After the first login with Google; the registration page has a checkbox instead. */
+export function Terms({ kcContext }: { kcContext: PageContext<'terms.ftl'> }) {
+  const { t } = usePage();
+  return (
+    <Screen
+      view={{
+        kind: 'info',
+        title: t('continueTitle'),
+        lead: <Consent />,
+        tab: t('messageTab'),
+        messages: 'none',
+        form: {
+          action: kcContext.url.loginAction,
+          fields: <input type="hidden" name="accept" value="on" />,
+          submit: t('createAccount'),
+        },
+        others: {
+          items: [
+            <PostForm key="no" action={kcContext.url.loginAction}>
+              <Button kind="s" name="cancel" value="on">
+                {t('cancel')}
+              </Button>
+            </PostForm>,
+          ],
+        },
       }}
     />
   );

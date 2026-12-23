@@ -18,13 +18,15 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     contextOptions: { reducedMotion: 'reduce' },
+    // Nothing leaves this machine, not even a redirect, which the tests cannot see.
+    launchOptions: { args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'] },
   },
   projects: [
-    // The realms as they are released, before `prepare` opens the registration.
+    // The realms as they are released, without the keys of Cloudflare and Google.
     { name: 'released', testMatch: 'released.spec.ts' },
-    { name: 'prepare', testMatch: 'prepare.ts', dependencies: ['released'] },
+    // browser.sh runs the others after it has switched everything on.
+    { name: 'prepare', testMatch: 'prepare.ts' },
     { name: 'themes', testMatch: 'themes.spec.ts', dependencies: ['prepare'] },
-    // Changes the realm that the themes are tested in.
-    { name: 'mail-first', testMatch: 'mail-first.spec.ts', dependencies: ['themes'] },
+    { name: 'switches', testMatch: 'switches.spec.ts', dependencies: ['themes'] },
   ],
 });

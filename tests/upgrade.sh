@@ -26,6 +26,8 @@ done
 
 step "previous release: $old_keycloak"
 export KEYCLOAK_IMAGE="$old_keycloak" KEYCLOAK_CONFIG_IMAGE="$old_config"
+docker run --rm --entrypoint cat "$old_config" /config/realms/uye.yaml > "$tmp/released.yaml"
+switches_off "$tmp/released.yaml"
 compose up -d --wait >/dev/null 2>&1
 job bootstrap > "$tmp/job.log" 2>&1
 job create-admin > "$tmp/job.log" 2>&1
@@ -33,7 +35,8 @@ check seed-release "$tmp/seed.json"
 
 step 'upgrade to the working tree'
 unset KEYCLOAK_IMAGE KEYCLOAK_CONFIG_IMAGE
-compose --profile job build --quiet
+switches_off "$root/docker/config/realms/uye.yaml"
+build
 compose up -d --wait >/dev/null 2>&1
 check check-release "$tmp/seed.json"
 job bootstrap > "$tmp/job.log" 2>&1

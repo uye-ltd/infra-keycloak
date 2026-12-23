@@ -262,13 +262,13 @@ Before every playbook: update the checkouts of infra-ansible, infra-postgres, in
 ### Left for later stages
 
 - **Stage 4, before Lexikon opens to the internet: remove the old password login of the backend.** `POST /api/v1/auth/login` gives a session of 30 days without Keycloak, a second factor or the role, and the gate forwards it. End the old web sessions with it.
-- Stage 4, before registration opens: `invite` must not trust an unverified account that the invited person did not create. Somebody could register the address first, with their own password, and wait for the invitation to verify it.
+- Done in stage 4C: `invite` must not trust an unverified account that the invited person did not create. Somebody could register the address first, with their own password, and wait for the invitation to verify it.
 - An older unused invitation link stays valid for its 3 days and can set the password again. It opens no session and does not touch a second factor.
 - infra-observability `tests/login.sh`: raise the Keycloak pins and give the job `LEXIKON_CLIENT_SECRET`. uye-gate: raise the pinned commit of this repository in its CI.
 
 ## Stage 4B: login themes
 
-Status: pull requests open: [infra-ansible#25](https://github.com/uye-ltd/infra-ansible/pull/25) and the infra-keycloak pull request with this entry. The mockups were approved in stage 4A.
+Status: merged: [infra-ansible#25](https://github.com/uye-ltd/infra-ansible/pull/25), [infra-keycloak#9](https://github.com/uye-ltd/infra-keycloak/pull/9). The mockups were approved in stage 4A.
 
 ### What was added
 
@@ -300,7 +300,54 @@ Then check: `infra-keycloak` is `ok`, not `user sync failed`; `/admin/` still sh
 
 ### For later stages
 
-- Turnstile, consent, Google and registration: README, "Prepared for later". **Before registration opens, decide where the password is asked.** The approved mockup has it on the registration page. Keycloak's default asks after the mail and so also settles the open point of stage 3C, that somebody registers an address first and waits for the invitation.
+- Turnstile, consent, Google and registration: done in stage 4C.
 - The page `/realms/uye/account` offers recovery codes, but the built-in login flow of `uye` does not ask for them; they count only after a reset link.
 - infra-observability `tests/login.sh`: with the new pins it also needs `export LOGIN_THEME=keycloak.v2`, or it finds no form, and `LEXIKON_CLIENT_SECRET`. uye-gate's end-to-end test takes the setting from `tests/lib.sh`; it needs a Compose with additional build contexts, and its build takes longer.
 - Stage 5: give the client of uyepress `login_theme: uyepress`.
+
+## Stage 4C: Turnstile, registration, consent and Google
+
+Status: [infra-ansible#26](https://github.com/uye-ltd/infra-ansible/pull/26) is merged, the infra-keycloak pull request with this entry is open. Registration stays off. The keys of Cloudflare and Google do not exist yet; without them the release changes nothing that users see.
+
+### What was added
+
+- `providers/turnstile/`: the steps for Turnstile and Google, and their messages.
+- Realm `uye`: registration with consent and Turnstile, Google as a provider, linking only after a mail or a password. README, "Registration, Turnstile and Google", explains how it behaves with and without keys.
+- `invite`: an account whose address was never verified is removed and created again.
+- infra-ansible: four optional values, two of them from the Keychain.
+- Tests: `tests/outside.py` stands in for Cloudflare and Google.
+
+### Order
+
+1. Merge infra-ansible first, update the checkout and run `keycloak.yml` (`--check --diff` first). It installs the new helper; without values nothing else changes. The other order works too.
+2. Merge the infra-keycloak pull request. Keycloak restarts and logins pause for about a minute; then the job applies the realms. Sessions, passwords, passkeys and codes stay.
+
+   Then check: `infra-keycloak` is `ok`, not `user sync failed`; the login pages look as before, without Turnstile and Google; the reset of a password in `uye` works; `/realms/uye/broker/google/login` shows an error.
+3. Create the Turnstile widget and the Google client: README, "Keys of Cloudflare and Google".
+4. Put the values in place and run `keycloak.yml`: infra-ansible README, "Turnstile and Google". Both features can also come one after the other.
+
+   Then check, in LAN or VPN: the reset page in `uye` shows the box of Turnstile, and the reset mail arrives; the Lexikon page shows the Google button; Google with the address of an existing account leads to a page that offers a mail or the password, and logs in after that; Google with another address says that there is no account; Grafana and `/admin/` show neither.
+5. Open registration last, in a release of its own: README, "Opening registration".
+
+### Way back
+
+- One feature, at once and without a release: empty its public value in infra-ansible and run `keycloak.yml`. This does not work for Turnstile while registration is open; close that first.
+- The release: first empty both public values and run `keycloak.yml`, then revert. The older image does not have the step with Turnstile, so while it is on, the older job fails and nobody in `uye` can reset a password. Tested both ways; with the values empty, logins and resets work.
+- The helper of infra-ansible: empty both values first, too. The older one refuses a file that has them.
+
+### Decisions beyond the plan
+
+- **Both steps are always in the flows, and only the first step of the reset flow changes with the keys.** A step that lets everybody through without a key would be a protection that can disappear without a trace.
+- **The secret key is a setting of the steps, not of the server.** README, "Turnstile", has the reasons.
+- **`invite` deletes an account that was never verified** instead of removing its password, codes, passkeys and linked accounts one by one. Such an account has no confirmed owner and nothing to lose, and a kind of credential that a later Keycloak adds is covered too. It relies on users never losing the verified state themselves: `editUsernameAllowed: false` and `syncMode: IMPORT` see to that, and the check `own-address` fails if a way opens.
+- `trustEmail: false`: a new user who comes with Google confirms the address by mail once. Google itself says that it is the authority only for its own domains.
+- A user with TOTP is asked for the code also after a login with Google. Without TOTP nothing is asked.
+- The password is asked after the mail, Keycloak's default. The mockup has it on the registration page; that is one line, README, "What a new user does".
+- `script-src` is not set, because Keycloak does not set it either and its pages use inline scripts.
+
+### For later stages
+
+- **Before registration opens:** decide where the password is asked; publish the privacy policy and put its address in `theme/src/login/site.ts`; publish the Google app; remove the old password login of the Lexikon backend (stage 3C); set the limits of the edge for the reset and registration pages. Turnstile does not limit how many mails one person can cause, and the relay stops at 60 recipients an hour.
+- infra-edge: outside LAN and VPN, the pages need `/realms/uye/`, with `broker/google/` in it, and `/resources/`. Nothing of `master` and `uye-internal`.
+- Stage 5: an administrator of uyepress must not come in through Google alone. README, "Google and existing accounts", says what the backend must check.
+- infra-observability and uye-gate build this image in their tests from a pinned commit. A newer pin needs the additional build context `turnstile-src`; `docker/docker-compose.yml` has it.
