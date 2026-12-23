@@ -249,7 +249,7 @@ registrationAllowed: true
 - The same line lets Google create accounts. Keycloak itself would create them also while registration is off; the step `uye-idp-registration` stops that.
 - The tests cover both positions of the line, so nothing else has to change.
 - The local stack then needs a value in both Turnstile variables too.
-- First publish the privacy policy and put its address in `theme/src/login/site.ts`. Until then the words beside the checkbox are not a link.
+- The words beside the checkbox link to the privacy policy, `https://lexikon.uye.rocks/privacy`, a page of the Lexikon web client. Its address is in `theme/src/login/site.ts`. It has to be public before registration opens.
 
 ### What a new user does
 
