@@ -3,6 +3,11 @@ FROM quay.io/keycloak/keycloak:26.8.4@sha256:787cf57bff6f1b363a17e15bb87e08b9807
 
 # The jars are the same on every platform, so they are built on the platform of the machine.
 FROM --platform=$BUILDPLATFORM docker.io/library/maven:3-eclipse-temurin-21@sha256:f730a52ec8fe6a7d1de467e7e06f5dc002691ef6c631ef6b7fb166f56b6e1ba2 AS maven
+# Maven Central often answers 429 to the shared addresses of CI runners. This is Google's mirror of it. The
+# file is outside /root/.m2, which one build below replaces with a cache.
+RUN printf '%s' '<settings><mirrors><mirror><id>google</id><mirrorOf>central</mirrorOf>' \
+    '<url>https://maven-central.storage-download.googleapis.com/maven2/</url></mirror></mirrors></settings>' \
+    > "$MAVEN_HOME/conf/settings.xml"
 
 # The login, account and mail themes. Keycloakify packs them with Maven; Node comes from its own image.
 FROM --platform=$BUILDPLATFORM docker.io/library/node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS node

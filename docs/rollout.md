@@ -362,7 +362,7 @@ Status: merged: [infra-postgres#11](https://github.com/uye-ltd/infra-postgres/pu
 
 ## Stage 4E: opening `auth` and `lexikon` to the internet
 
-Status: prepared, nothing is open. Every pull request below waits for the owner.
+Status: steps 1, 2 and 4 are done, nothing is open. Steps 9 to 11 need the owner's explicit consent.
 
 | Pull request | What the merge does |
 |---|---|
@@ -458,7 +458,7 @@ Known and accepted, or open:
 
 ## Stage 5A: a second factor for uyepress, the gate for two sites
 
-Status: waits for the owner's merge: this pull request and [uye-gate#13](https://github.com/uye-ltd/uye-gate/pull/13). Neither needs a new value on the server, and neither changes uyepress.
+Status: merged and released, this pull request and [uye-gate#13](https://github.com/uye-ltd/uye-gate/pull/13). Steps 5 to 8 of the order below are described in stages 5B and 5C, which also swap the web client and the edge.
 
 The contract is in the READMEs: here "uyepress" and "Levels", in uye-gate "uyepress", "Environment" and "Backend".
 
@@ -495,3 +495,28 @@ The contract is in the READMEs: here "uyepress" and "Levels", in uye-gate "uyepr
 ### For later stages
 
 - Lexikon's tokens say `acr` `"1"` also after a login with a passkey, because Lexikon asks for no level. Its backend ignores the claim.
+
+## Stages 5B and 5C: the uyepress admin logs in through Keycloak
+
+### What was added
+
+- infra-ansible [#28](https://github.com/uye-ltd/infra-ansible/pull/28) and [#29](https://github.com/uye-ltd/infra-ansible/pull/29): the switch `uye_deploy_uyepress_keycloak_login`. It creates `UYEPRESS_CLIENT_SECRET`, gives the gate the site, connects `uyepress-server` to `auth-net` and `gate-net` and names the realm to it.
+- uyepress [#17](https://github.com/uye-ltd/uyepress/pull/17): the server accepts an access token of Keycloak with the role `admin` and level 2 beside the old password.
+- uyepress [#18](https://github.com/uye-ltd/uyepress/pull/18): the new login page. The old password form stays below the new button.
+- infra-edge [#26](https://github.com/uye-ltd/infra-edge/pull/26): `/auth/` and `/api/` of `press.uye.rocks` go to the gate, `/api/v1/public/` and the pages do not. The public site works without the gate.
+
+### Order
+
+1. infra-ansible, then `keycloak.yml`. Check: `uyepress: on` in the log of the job.
+2. The owner adds a passkey, somebody checks it in the console and only then grants `admin`.
+3. uyepress#17, then uyepress#18, with merge commits. The new button does not work until the next step, the password does. The web client comes first, because the older one ends only the password session.
+4. infra-edge#26. Never before step 1: without its site the gate answers `421` to the whole admin area.
+5. Check: login with the passkey, a change, a cover, a logout; the old password; the public site.
+6. [uyepress#19](https://github.com/uye-ltd/uyepress/pull/19) removes the password, last. While `auth` is private, the new login works only on LAN and VPN, so wait until it works wherever the owner uses it.
+7. Afterwards remove what nothing uses: the location `= /api/v1/auth/login` with its zone in infra-edge, the admin password of uyepress in infra-ansible.
+
+### Way back
+
+- Step 6: revert uyepress#19 first; nothing below helps without the password.
+- Step 4: revert the edge. The password then works without the gate and without Keycloak.
+- Step 1: revert the edge, set the switch to `false` and run `keycloak.yml -e uye_deploy_remove_groups=uyepress-keycloak-login`.
