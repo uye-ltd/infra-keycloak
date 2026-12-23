@@ -28,6 +28,8 @@ trap cleanup EXIT
 
 export KEYCLOAK_PORT="${TEST_KEYCLOAK_PORT:-18016}" MAILPIT_PORT="${TEST_MAILPIT_PORT:-18025}"
 export KC_HOSTNAME=https://auth.uye.rocks WEBAUTHN_RP_ID=uye.rocks
+# The checks read plain HTML forms, which our themes build in the browser; tests/browser.sh tests those.
+export LOGIN_THEME=keycloak.v2
 export KC_BOOTSTRAP_ADMIN_CLIENT_ID=uye-bootstrap
 KC_DB_PASSWORD="$(secret)"
 KC_BOOTSTRAP_ADMIN_CLIENT_SECRET="$(secret)"

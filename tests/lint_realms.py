@@ -73,6 +73,14 @@ for name, realm in realms.items():
 if "smtpServer" in realms["master"] or realms["master"]["resetPasswordAllowed"] or realms["master"]["verifyEmail"]:
     fail("master must not depend on mail")
 
+if "loginTheme" in realms["master"]:
+    fail("master must keep the standard login theme: the administrator's way in must not depend on ours")
+if [realms[name].get("loginTheme") for name in ("uye", "uye-internal")] != ["$(env:LOGIN_THEME:-uye)"] * 2:
+    fail("uye and uye-internal must use the login theme uye by default")
+for name, realm in realms.items():
+    if realm["internationalizationEnabled"] or realm["supportedLocales"] != ["en"]:
+        fail(f"{name}: the pages are in English only")
+
 for key in SHARED:
     if realms["master"][key] != realms["uye-internal"][key]:
         fail(f"{key} differs between master and uye-internal")
