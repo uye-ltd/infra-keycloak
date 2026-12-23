@@ -1297,16 +1297,15 @@ def check_release():
 
 
 def upgraded_session():
-    """A session from before the levels, whatever its login had."""
+    """A session of the previous release, whose login used a second factor that Lexikon did not ask for."""
     with open(sys.argv[2] + ".lexikon", encoding="utf-8") as stream:
         saved = json.load(stream)
     browser = Browser()
     browser.cookies = saved["cookies"]
     expect(level(site_login("lexikon", browser), "lexikon") != "2", "Lexikon stays logged in after the upgrade, below level 2")
     site_login("uyepress", browser)
-    expect(browser.code is None and "kc-form-login" in browser.forms, "uyepress asks that session for the password")
-    browser.submit("kc-form-login", password=PASSWORD)
-    expect(browser.code is None and "kc-otp-login-form" in browser.forms, "and for the second factor")
+    expect(browser.code is None and "kc-form-login" not in browser.forms and "kc-otp-login-form" in browser.forms,
+           "uyepress asks that session only for the second factor")
     browser.submit("kc-otp-login-form", otp=Totp(saved["key"], saved["last"]).code())
     expect(level(browser, "uyepress") == "2" and site_login("lexikon", browser).code, "then it has level 2, and Lexikon stays logged in")
 
