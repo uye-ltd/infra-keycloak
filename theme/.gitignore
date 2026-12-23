@@ -1,0 +1,7 @@
+node_modules/
+dist/
+dist_keycloak/
+test-results/
+playwright-report/
+# Copied by Keycloakify for `pnpm dev`.
+public/keycloakify-dev-resources/

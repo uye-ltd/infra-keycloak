@@ -1,0 +1,370 @@
+/* uyepress. Tokens of client/src/app/styles/tokens.css, the black review header with its sleeve and
+   record, outlined panels under index tabs. */
+@font-face {
+  font-family: 'JetBrains Mono Latin';
+  font-weight: 100 800;
+  font-display: swap;
+  src: url('@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2')
+    format('woff2');
+}
+
+.t-uyepress {
+  --bg: light-dark(#f2c230, #2440a8);
+  --surface: light-dark(#fbfaf6, #25272e);
+  --control: light-dark(#fbfaf6, #343740);
+  --field: light-dark(#fff, #343740);
+  --hover: light-dark(#ece9df, #454955);
+  --text: light-dark(#111, #e9e6dc);
+  --muted: light-dark(#444, #bdbcb6);
+  --border: light-dark(#111, #08080a);
+  --primary: light-dark(#1f3fae, #f2c230);
+  --primary-hover: light-dark(#172f82, #ffd65c);
+  --on-primary: light-dark(#fff, #111);
+  --link: light-dark(#1f3fae, #ffd65c);
+  --danger: light-dark(#a81e2a, #ff8f97);
+  --field-line: light-dark(#111, #8d8f99);
+  --line: 1.5px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font:
+    400 14px/1.5 'JetBrains Mono Latin',
+    ui-monospace,
+    'SFMono-Regular',
+    menlo,
+    monospace;
+}
+.t-uyepress :focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 2px;
+}
+.t-uyepress a {
+  color: var(--link);
+  text-underline-offset: 0.2em;
+}
+.p-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 12px 8px 16px;
+  border-bottom: var(--line);
+}
+.p-brand {
+  color: var(--text);
+  font-size: 20px;
+  font-weight: 700;
+}
+.t-uyepress .p-brand {
+  color: light-dark(#111, #e9e6dc);
+}
+.p-body {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+}
+.p-spine {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+  padding: 12px;
+  border: var(--line);
+  border-radius: 1px;
+  background: #111;
+  color: #fbfaf6;
+  overflow: hidden;
+}
+.p-sleeve {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.p-cover {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 96px;
+  height: 96px;
+  border: 1.5px solid #fbfaf6;
+}
+.p-disc {
+  display: block;
+  width: 91px;
+  height: 91px;
+  margin-left: -58px;
+  animation: p-out 0.5s ease-out both;
+}
+@keyframes p-out {
+  from {
+    transform: translateX(-32px) rotate(-70deg);
+  }
+}
+.p-title {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+.t-uyepress h1 {
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1.15;
+  overflow-wrap: break-word;
+}
+.p-lead {
+  color: #bdbcb6;
+  font-size: 13px;
+}
+.p-cols {
+  display: grid;
+  gap: 12px;
+}
+.p-sec {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.t-uyepress .tab {
+  position: relative;
+  align-self: flex-start;
+  margin: 0 0 -1.5px 12px;
+  padding: 1px 12px;
+  border: var(--line);
+  border-bottom: 0;
+  border-radius: 1px 1px 0 0;
+  background: var(--surface);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.8;
+  text-transform: uppercase;
+}
+.p-panel {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  flex: 1;
+  padding: 14px 12px 12px;
+  border: var(--line);
+  border-radius: 1px;
+  background: var(--surface);
+}
+.t-uyepress form {
+  display: grid;
+  gap: 12px;
+}
+.t-uyepress .field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.t-uyepress .field label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.t-uyepress .in {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 0 10px;
+  border: 1.5px solid var(--field-line);
+  border-radius: 1px;
+  background: var(--field);
+  color: var(--text);
+  font-size: 16px;
+}
+.t-uyepress .in[aria-invalid] {
+  border-color: var(--danger);
+}
+.t-uyepress .pw .in {
+  padding-right: 48px;
+}
+.t-uyepress .eye {
+  position: absolute;
+  right: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  background: none;
+  color: var(--text);
+}
+.t-uyepress .eye:focus-visible {
+  outline-offset: -5px;
+}
+.t-uyepress .err {
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 700;
+}
+.t-uyepress .check {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.t-uyepress .check input {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 1.5px solid var(--field-line);
+  border-radius: 1px;
+  background: var(--field);
+  cursor: pointer;
+}
+.t-uyepress .check input:checked {
+  background: var(--primary);
+  border-color: var(--border);
+}
+.t-uyepress .check input:checked::before {
+  content: '';
+  display: block;
+  width: 6px;
+  height: 10px;
+  margin: 1px 0 0 5px;
+  border: solid var(--on-primary);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.t-uyepress .link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.t-uyepress .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 16px;
+  border: var(--line);
+  border-radius: 1px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  transition: background-color 0.12s;
+}
+.t-uyepress .btn.p {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.t-uyepress .btn.p:hover {
+  background: var(--primary-hover);
+}
+.t-uyepress .btn.s {
+  width: 100%;
+  background: var(--control);
+  color: var(--text);
+}
+.t-uyepress .btn.s:hover {
+  background: var(--hover);
+}
+.t-uyepress .btn.g {
+  background: light-dark(#fff, #131314);
+}
+.t-uyepress .btn.g:hover {
+  background: light-dark(#ece9df, #2d2f36);
+}
+.t-uyepress .status {
+  padding: 8px 10px;
+  border: 1.5px solid var(--field-line);
+  border-radius: 1px;
+  background: var(--control);
+}
+.t-uyepress .status.error {
+  border-color: var(--danger);
+  color: var(--danger);
+  font-weight: 700;
+}
+.p-act {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.p-act .btn {
+  margin-left: auto;
+}
+.t-uyepress .p-act .btn.s {
+  width: auto;
+}
+.p-stack {
+  display: grid;
+  gap: 10px;
+}
+.p-stack .btn {
+  width: 100%;
+}
+.p-who {
+  overflow-wrap: anywhere;
+}
+@media (width >= 760px) {
+  .p-top {
+    padding: 8px 16px;
+  }
+  .p-body {
+    width: min(820px, 100% - 32px);
+    margin: 0 auto;
+    padding: 72px 0 48px;
+  }
+  .p-spine {
+    gap: 20px;
+  }
+  .p-cover {
+    width: 160px;
+    height: 160px;
+  }
+  .p-disc {
+    width: 152px;
+    height: 152px;
+    margin-left: -92px;
+    animation-name: p-out-lg;
+  }
+  .t-uyepress h1 {
+    font-size: 30px;
+  }
+  .p-lead {
+    font-size: 14px;
+  }
+  .p-cols {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .p-cols[data-one] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .t-uyepress .in,
+  .t-uyepress .pw .in {
+    height: 36px;
+    font-size: 14px;
+  }
+  .t-uyepress .eye {
+    height: 36px;
+  }
+  .t-uyepress .btn {
+    min-height: 36px;
+  }
+  .t-uyepress .check,
+  .t-uyepress .link {
+    min-height: 32px;
+  }
+  .p-panel {
+    padding: 16px;
+  }
+}
+@keyframes p-out-lg {
+  from {
+    transform: translateX(-56px) rotate(-70deg);
+  }
+}

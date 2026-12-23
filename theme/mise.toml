@@ -1,0 +1,4 @@
+# Tool versions for the login themes, locally and in CI (`mise install`).
+[tools]
+node = "24.21.0"
+pnpm = "12.10.1"

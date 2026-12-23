@@ -1,0 +1,410 @@
+/* Lexikon. Tokens of web/src/app/styles/tokens.css, the login panel and the flashcard of a review. */
+@font-face {
+  font-family: 'Inter Latin';
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Bricolage Latin';
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('@fontsource-variable/bricolage-grotesque/files/bricolage-grotesque-latin-wght-normal.woff2')
+    format('woff2');
+}
+@font-face {
+  font-family: 'Newsreader Latin';
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('@fontsource-variable/newsreader/files/newsreader-latin-wght-normal.woff2')
+    format('woff2');
+}
+
+.t-lexikon {
+  --bg: light-dark(#f1effa, #121018);
+  --surface: light-dark(#fff, #1d1a29);
+  --text: light-dark(#17132b, #f0eefb);
+  --muted: light-dark(#5a5675, #b0abc8);
+  --border: light-dark(#d4d0ea, #3a3550);
+  --field: light-dark(#8580a6, #736c96);
+  --outline: light-dark(#17132b, #4a4466);
+  --primary: light-dark(#5b3df5, #a898ff);
+  --primary-hover: light-dark(#4727e0, #c0b4ff);
+  --on-primary: light-dark(#fff, #14102a);
+  --soft: light-dark(#e4defd, #2d2650);
+  --danger: light-dark(#c62f3b, #ff8a92);
+  --focus: light-dark(#5b3df5, #c0b4ff);
+  --ink: #17132b;
+  --paper: #fff;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    400 16px/1.5 'Inter Latin',
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+}
+.t-lexikon :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.t-lexikon a {
+  color: var(--primary);
+  font-weight: 600;
+  text-underline-offset: 0.18em;
+}
+.t-lexikon a:hover {
+  color: var(--primary-hover);
+}
+.l-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 16px;
+}
+.l-brand {
+  font:
+    800 28px/1.1 'Bricolage Latin',
+    'Inter Latin',
+    sans-serif;
+  letter-spacing: -0.03em;
+}
+.l-body {
+  display: grid;
+  gap: 12px;
+  padding: 4px 12px 28px;
+}
+.l-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 14px;
+  padding: 12px 18px;
+  border: 2px solid var(--ink);
+  border-radius: 20px;
+  color: var(--ink);
+}
+.l-card[data-tone='1'] {
+  background: #ffd84d;
+}
+.l-card[data-tone='2'] {
+  background: #9fe3c1;
+}
+.l-card[data-tone='3'] {
+  background: #ffb4a8;
+}
+.l-card[data-tone='4'] {
+  background: #b9d3ff;
+}
+.l-tag {
+  justify-self: start;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.l-word {
+  font:
+    800 27px/1.1 'Bricolage Latin',
+    'Inter Latin',
+    sans-serif;
+  letter-spacing: -0.03em;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.l-gram,
+.l-sent {
+  display: none;
+}
+.l-tr {
+  grid-column: 1/-1;
+  font-weight: 600;
+  text-align: right;
+}
+.l-panel {
+  min-width: 0;
+  padding: 24px 20px;
+  border: 2px solid var(--outline);
+  border-radius: 32px;
+  background: var(--surface);
+}
+.t-lexikon h1 {
+  font:
+    800 34px/1.1 'Bricolage Latin',
+    'Inter Latin',
+    sans-serif;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.l-lead {
+  margin-top: 8px;
+  color: var(--muted);
+}
+.t-lexikon form {
+  display: grid;
+  gap: 16px;
+  margin-top: 20px;
+}
+.t-lexikon .field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.t-lexikon .field label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.t-lexikon .in {
+  width: 100%;
+  min-width: 0;
+  height: 52px;
+  padding: 0 16px;
+  border: 2px solid var(--field);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+}
+.t-lexikon .in:focus-visible {
+  border-color: var(--primary);
+}
+.t-lexikon .in[aria-invalid] {
+  border-color: var(--danger);
+}
+.t-lexikon .pw .in {
+  padding-right: 56px;
+}
+.t-lexikon .eye {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  color: var(--muted);
+}
+.t-lexikon .eye:hover {
+  color: var(--primary);
+}
+.t-lexikon .hint {
+  color: var(--muted);
+  font-size: 14px;
+}
+.t-lexikon .err {
+  color: var(--danger);
+  font-size: 14px;
+  font-weight: 600;
+}
+.t-lexikon .row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 16px;
+  margin-block: -6px;
+}
+.t-lexikon .check {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.t-lexikon .check input {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  border: 2px solid var(--field);
+  border-radius: 8px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.t-lexikon .check input:checked {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+.t-lexikon .check input:checked::before {
+  content: '';
+  display: block;
+  width: 6px;
+  height: 11px;
+  margin: 2px 0 0 7px;
+  border: solid var(--on-primary);
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg);
+}
+.t-lexikon .link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.t-lexikon .btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 20px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  transition:
+    background-color 0.12s,
+    border-color 0.12s;
+}
+.t-lexikon .btn.p {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.t-lexikon .btn.p:hover {
+  background: var(--primary-hover);
+}
+.t-lexikon .btn.s {
+  border-color: var(--outline);
+  background: var(--surface);
+  color: var(--text);
+}
+.t-lexikon .btn.s:hover {
+  background: var(--soft);
+}
+.l-alt {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+.l-alt form {
+  margin: 0;
+}
+.l-lead + .l-alt {
+  margin-top: 22px;
+}
+.l-alt .or {
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+}
+.t-lexikon .status {
+  margin-top: 16px;
+  padding: 12px 16px;
+  border-radius: 16px;
+  background: var(--soft);
+}
+.t-lexikon .status.error {
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--danger);
+}
+.t-lexikon .method {
+  padding-block: 10px;
+}
+.l-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  margin-top: 10px;
+}
+.l-who {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+@media (width < 380px) {
+  .l-panel {
+    padding-inline: 14px;
+  }
+}
+@media (width >= 600px) and (width < 900px) {
+  .l-top,
+  .l-body {
+    max-width: 560px;
+    margin-inline: auto;
+  }
+}
+@media (width >= 900px) {
+  .l-top {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 20px 24px;
+  }
+  .l-body {
+    grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+    gap: 32px;
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 12px 24px 48px;
+  }
+  .l-card {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 20px;
+    min-height: 600px;
+    padding: 32px 40px 40px;
+    border-radius: 32px;
+    container-type: inline-size;
+  }
+  .t-lexikon:is([data-kind='otp'], [data-kind='reset'], [data-kind='info']) .l-card {
+    min-height: 540px;
+  }
+  .l-tag {
+    align-self: flex-start;
+  }
+  .l-word {
+    font-size: min(88px, 18cqw);
+    line-height: 0.95;
+    letter-spacing: -0.04em;
+    text-align: left;
+  }
+  .l-word[data-long] {
+    font-size: min(78px, 16cqw);
+  }
+  .l-gram {
+    display: block;
+    font:
+      400 20px/1.4 'Newsreader Latin',
+      'Inter Latin',
+      serif;
+  }
+  .l-sent {
+    display: block;
+    margin-top: auto;
+    font:
+      500 28px/1.45 'Newsreader Latin',
+      georgia,
+      serif;
+  }
+  .l-sent mark {
+    padding: 0 0.18em;
+    border-radius: 6px;
+    background: var(--paper);
+    color: var(--ink);
+  }
+  .l-tr {
+    padding: 16px 24px;
+    border-radius: 20px;
+    background: var(--paper);
+    font:
+      700 28px/1.25 'Bricolage Latin',
+      'Inter Latin',
+      sans-serif;
+    text-align: left;
+  }
+  .l-panel {
+    align-self: stretch;
+    padding: 32px;
+  }
+  .t-lexikon h1 {
+    font-size: 40px;
+  }
+}

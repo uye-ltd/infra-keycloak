@@ -1,4 +1,20 @@
-# Both stages must use the same digest; Dependabot updates them together.
+# The jar with the login, account and mail themes is the same on every platform, so it is built on
+# the platform of the machine. Keycloakify packs it with Maven; Node comes from its own image.
+FROM --platform=$BUILDPLATFORM docker.io/library/node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS node
+FROM --platform=$BUILDPLATFORM docker.io/library/maven:3-eclipse-temurin-21@sha256:f730a52ec8fe6a7d1de467e7e06f5dc002691ef6c631ef6b7fb166f56b6e1ba2 AS theme
+COPY --from=node /usr/local/ /usr/local/
+RUN corepack enable pnpm
+WORKDIR /build
+# `themes` is the directory theme/ of this repository, a second build context.
+COPY --from=themes package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY --from=themes index.html vite.config.ts tsconfig*.json ./
+COPY --from=themes public/ public/
+COPY --from=themes static/ static/
+COPY --from=themes src/ src/
+RUN pnpm build
+
+# Both Keycloak stages must use the same digest; Dependabot updates them together.
 FROM quay.io/keycloak/keycloak:26.8.4@sha256:787cf57bff6f1b363a17e15bb87e08b9807159c67c22dc643cf794b740157504 AS builder
 
 # Build-time options, persisted by `kc.sh build`.
@@ -9,9 +25,9 @@ ENV KC_DB=postgres \
     KC_FEATURES=passkeys,recovery-codes \
     KC_FEATURES_DISABLED=scim-api
 
-# Stage 4 adds the theme and provider jars here, before the build:
-# COPY --from=theme /build/uye-theme.jar /opt/keycloak/providers/
+# Providers must be here before the build. Stage 4 adds one more:
 # COPY --from=turnstile /build/uye-turnstile.jar /opt/keycloak/providers/
+COPY --from=theme /build/dist_keycloak/uye-theme.jar /opt/keycloak/providers/
 
 RUN /opt/keycloak/bin/kc.sh build
 

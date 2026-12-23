@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <path id="u" d="M18 10v24a14 14 0 0 0 28 0V10" fill="none" stroke-width="14"/>
+    <mask id="overlap" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64">
+      <use href="#u" x="-4" y="-3" stroke="#fff"/>
+    </mask>
+  </defs>
+  <rect width="64" height="64" fill="#f2c230"/>
+  <g transform="rotate(-8 32 32)">
+    <use href="#u" x="-4" y="-3" stroke="#fbfaf6"/>
+    <use href="#u" x="4" y="3" stroke="#1f3fae"/>
+    <g mask="url(#overlap)">
+      <use href="#u" x="4" y="3" stroke="#111"/>
+    </g>
+  </g>
+</svg>
