@@ -362,7 +362,7 @@ Status: merged: [infra-postgres#11](https://github.com/uye-ltd/infra-postgres/pu
 
 ## Stage 4E: opening `auth` and `lexikon` to the internet
 
-Status: steps 1, 2 and 4 are done, nothing is open. Steps 9 to 11 need the owner's explicit consent.
+Status: steps 1 to 5 are done, nothing is open. The text of step 6 is a page of Lexikon and becomes public with step 10, so step 7 comes after step 10. Steps 9 to 11 need the owner's explicit consent.
 
 | Pull request | What the merge does |
 |---|---|

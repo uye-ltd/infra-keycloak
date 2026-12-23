@@ -445,6 +445,10 @@ for (const theme of THEMES) {
       await visitor.follow(words.google);
       await visitor.see('One more step', 'google-consent');
       await expect(page.getByText('I agree to the privacy policy')).toBeVisible();
+      await expect(page.getByRole('link', { name: 'privacy policy' })).toHaveAttribute(
+        'href',
+        'https://lexikon.uye.rocks/privacy',
+      );
       await visitor.press('Cancel');
       await visitor.page.waitForURL(/error=access_denied/);
       await visitor.signIn('uye');

@@ -85,13 +85,9 @@ export function Consent() {
   return (
     <>
       {t('agree')}{' '}
-      {PRIVACY_POLICY_URL ? (
-        <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener">
-          {t('privacyPolicy')}
-        </a>
-      ) : (
-        t('privacyPolicy')
-      )}
+      <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener">
+        {t('privacyPolicy')}
+      </a>
     </>
   );
 }
