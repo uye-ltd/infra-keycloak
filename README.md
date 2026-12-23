@@ -278,7 +278,7 @@ Google shows the client secret only once, when the client is created.
 | Mail server | relay | none |
 
 - **The reset never replaces the second factor.** An account with TOTP, a passkey or recovery codes must use one of them after opening the link, before it can set a new password. The reset opens no session; the normal login follows.
-- One reset mail per user in two minutes. Links live for 30 minutes and work once.
+- One reset mail per user in two minutes; in `uye` the mail that confirms an address is not repeated faster either. Links live for 30 minutes and work once.
 - **`master` does not depend on mail:** whoever reads a mailbox must not reach the server administrator. Lost access goes through "Recovery".
 - `create-admin` marks the address as verified, so the first administrator needs no mail. A changed address must be verified again. If mail does not work, set "Email verified" in the console of `master`.
 - A user created by hand gets a verification mail at the first login, unless "Email verified" is set.
