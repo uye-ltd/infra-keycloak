@@ -131,6 +131,9 @@ ol {
   gap: 12px;
   overflow-wrap: anywhere;
 }
+.standard .btn + .btn {
+  margin-top: 10px;
+}
 .standard :is(select, textarea) {
   font: inherit;
   color: inherit;

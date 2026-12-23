@@ -106,6 +106,8 @@ export function Passkey({ kcContext }: { kcContext: PageContext<'webauthn-authen
         lead: t('passkeyLead'),
         tab: t('passkeyTab'),
         others: {
+          tab: undefined,
+          text: undefined,
           items: [
             <div key="passkey">
               <PasskeyForms authenticators={kcContext.authenticators} />

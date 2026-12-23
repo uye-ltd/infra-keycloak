@@ -172,7 +172,7 @@
 .t-lexikon .in:focus-visible {
   border-color: var(--primary);
 }
-.t-lexikon .in[aria-invalid] {
+.t-lexikon .in[aria-invalid='true'] {
   border-color: var(--danger);
 }
 .t-lexikon .pw .in {

@@ -172,7 +172,7 @@ for (const theme of THEMES) {
       ).toBeVisible();
       await other.fill('New password', NEW_PASSWORD);
       await other.press('Save password');
-      await other.see('Account updated', 'new-password-done');
+      await other.see('Done', 'new-password-done');
       await other.page.goto(message.link);
       await other.see('That did not work', 'link-used');
       await phone.close();
@@ -197,7 +197,7 @@ for (const theme of THEMES) {
       await visitor.see('New password', 'invitation-password');
       await visitor.fill('New password', PASSWORD);
       await visitor.press('Save password');
-      await visitor.see('Account updated', 'invitation-done');
+      await visitor.see('Done', 'invitation-done');
       await visitor.signIn('uye');
       await visitor.fill('Email', email);
       await visitor.fill('Password', PASSWORD);

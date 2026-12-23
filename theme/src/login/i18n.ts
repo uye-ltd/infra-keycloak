@@ -144,6 +144,10 @@ export const { useI18n } = i18nBuilder
       showPassword: 'Show password',
       hidePassword: 'Hide password',
 
+      reauthenticate: 'Sign in again to continue.',
+      loginProfileTitle: 'Check your details.',
+      updateProfileMessage: 'Something is missing in your profile.',
+
       invalidUserMessage: 'Wrong email or password',
       accountTemporarilyDisabledMessage: 'Wrong email or password',
       accountPermanentlyDisabledMessage: 'Wrong email or password',
@@ -185,6 +189,7 @@ export const { useI18n } = i18nBuilder
       confirmEmailAddressVerificationHeader: 'Confirm your address',
       confirmEmailAddressVerification: 'Confirm that {0} is your address.',
       confirmExecutionOfActions: 'Finish setting up your account:',
+      accountUpdatedTitle: 'Done',
       accountUpdatedMessage: 'Your account is ready.',
       accountPasswordUpdatedMessage: 'Your password is changed.',
       successLogout: 'You are signed out.',

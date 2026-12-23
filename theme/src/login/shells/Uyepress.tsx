@@ -88,10 +88,13 @@ const Uyepress: Shell = ({ view }) => {
                 </div>
               </PostForm>
             ) : (
-              <div className={foot || who ? 'p-act' : 'p-stack'}>
-                {links}
-                {inside?.items}
-              </div>
+              <>
+                {who && <div className="p-stack">{inside?.items}</div>}
+                <div className={foot || who ? 'p-act' : 'p-stack'}>
+                  {links}
+                  {!who && inside?.items}
+                </div>
+              </>
             )}
           </Section>
           {beside?.tab && (

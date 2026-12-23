@@ -10,6 +10,7 @@ import { confirmPassword, NewPasswordField, Turnstile } from '../ui/forms';
 export default function Register({ kcContext }: { kcContext: PageContext<'register.ftl'> }) {
   const { t } = usePage();
   const { messagesPerField, passwordPolicies, profile, url } = kcContext;
+  const passwordError = messagesPerField.existsError('password');
   return (
     <Screen
       view={{
@@ -33,7 +34,7 @@ export default function Register({ kcContext }: { kcContext: PageContext<'regist
                 autoComplete="email"
                 defaultValue={profile.attributesByName['email']?.value}
                 error={messagesPerField.getFirstError('email', 'username') || undefined}
-                autoFocus
+                autoFocus={!passwordError}
                 required
               />
               {kcContext.passwordRequired && (
@@ -41,6 +42,7 @@ export default function Register({ kcContext }: { kcContext: PageContext<'regist
                   id="password"
                   label={t('password')}
                   length={passwordPolicies?.length}
+                  autoFocus={passwordError}
                 />
               )}
               <Turnstile siteKey={kcContext.turnstileSiteKey} />

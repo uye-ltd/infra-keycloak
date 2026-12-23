@@ -48,7 +48,7 @@ test('an invitation asks for a password only and ends at Lexikon', async ({ cont
   await visitor.see('New password', 'invitation-password');
   await visitor.fill('New password', PASSWORD);
   await visitor.press('Save password');
-  await visitor.see('Account updated', 'invitation-done');
+  await visitor.see('Done', 'invitation-done');
   await expect(visitor.page.getByRole('link', { name: 'Back to Lexikon' })).toHaveAttribute(
     'href',
     'https://lexikon.uye.rocks/',
