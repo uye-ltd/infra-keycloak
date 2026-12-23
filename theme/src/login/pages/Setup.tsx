@@ -221,6 +221,32 @@ export function PasskeyFailed({ kcContext }: { kcContext: PageContext<'webauthn-
   );
 }
 
+/** The profile step when Keycloak has no field to ask for. */
+export function ConfirmProfile({
+  kcContext,
+}: {
+  kcContext: PageContext<'login-update-profile.ftl'>;
+}) {
+  const { t } = usePage();
+  return (
+    <Screen
+      view={{
+        kind: 'info',
+        title: t('profileTitle'),
+        lead: t('profileLead'),
+        tab: t('profileTitle'),
+        messages: 'none',
+        form: {
+          id: 'kc-update-profile-form',
+          action: kcContext.url.loginAction,
+          submit: t('continue'),
+          cancel: kcContext.isAppInitiatedAction && <CancelAction />,
+        },
+      }}
+    />
+  );
+}
+
 export function RemoveMethod({ kcContext }: { kcContext: PageContext<'delete-credential.ftl'> }) {
   const { i18n, t } = usePage();
   return (

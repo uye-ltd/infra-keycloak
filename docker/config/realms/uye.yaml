@@ -34,6 +34,8 @@ actionTokenGeneratedByUserLifespan: 1800
 
 attributes:
   adminEventsExpiration: "2592000"
+  # keycloak-config-cli skips userProfile without it.
+  userProfileEnabled: "true"
 
 bruteForceProtected: true
 permanentLockout: false
@@ -88,6 +90,10 @@ userProfile:
       validations:
         email: {}
         length: {max: 255}
+  groups:
+    - name: user-metadata
+      displayHeader: User metadata
+      displayDescription: Attributes, which refer to user metadata
 
 eventsEnabled: true
 eventsExpiration: 2592000

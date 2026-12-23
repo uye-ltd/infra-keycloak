@@ -4,10 +4,19 @@ import react from '@vitejs/plugin-react';
 import { keycloakify } from 'keycloakify/vite-plugin';
 import { defineConfig } from 'vite';
 
-/* What a page may know about the client. Without this everything that Keycloak offers to FreeMarker
-   goes into the page source, for example the internal logout address of the gate. */
+/* What does not go into the page source. Keycloakify writes everything that Keycloak offers to
+   FreeMarker, for example the internal logout address of the gate or the ID of the login session. */
 const EXCLUSIONS = `
 <#if areSamePath(path, ["client"]) && !["clientId", "name", "baseUrl"]?seq_contains(key)>
+  <#continue>
+</#if>
+<#if areSamePath(path, ["authenticationSession"]) && key != "authSessionIdHash">
+  <#continue>
+</#if>
+<#if areSamePath(path, ["social"]) && key != "providers">
+  <#continue>
+</#if>
+<#if areSamePath(path, []) && key == "themeResources">
   <#continue>
 </#if>`;
 

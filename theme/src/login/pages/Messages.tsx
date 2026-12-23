@@ -65,7 +65,7 @@ export function Info({ kcContext }: { kcContext: PageContext<'info.ftl'> }) {
         kind: 'info',
         title: messageHeader
           ? i18n.advancedMsgStr(messageHeader)
-          : t(next ? 'continueTitle' : message.type === 'success' ? 'doneTitle' : 'noteTitle'),
+          : t(next ? 'continueTitle' : 'doneTitle'),
         tab: t('messageTab'),
         messages: 'none',
         notes: [

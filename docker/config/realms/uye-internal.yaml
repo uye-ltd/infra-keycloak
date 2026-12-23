@@ -33,6 +33,8 @@ actionTokenGeneratedByUserLifespan: 1800
 
 attributes:
   adminEventsExpiration: "2592000"
+  # keycloak-config-cli skips userProfile without it.
+  userProfileEnabled: "true"
 
 # --- shared by master and uye-internal; tests/lint.sh requires both copies to be identical
 bruteForceProtected: true
@@ -102,6 +104,10 @@ userProfile:
       validations:
         length: {max: 255}
         person-name-prohibited-characters: {}
+  groups:
+    - name: user-metadata
+      displayHeader: User metadata
+      displayDescription: Attributes, which refer to user metadata
 
 eventsEnabled: true
 eventsExpiration: 2592000

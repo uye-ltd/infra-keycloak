@@ -12,6 +12,7 @@ import Register from './pages/Register';
 import { ChooseMethod, LoginOtp, Passkey, RecoveryCode } from './pages/SecondStep';
 import {
   AddPasskey,
+  ConfirmProfile,
   ConnectApp,
   PasskeyFailed,
   RemoveMethod,
@@ -32,6 +33,13 @@ export default function KcPage({ kcContext }: { kcContext: KcContext }) {
 }
 
 function Page({ kcContext, i18n }: { kcContext: KcContext; i18n: I18n }) {
+  // Keycloakify would ask for a name when the profile has nothing to fill in, as in the realm uye.
+  if (
+    kcContext.pageId === 'login-update-profile.ftl' &&
+    !Object.keys(kcContext.profile.attributesByName).length
+  )
+    return <ConfirmProfile kcContext={kcContext} />;
+
   switch (kcContext.pageId) {
     case 'login.ftl':
       return <Login kcContext={kcContext} />;

@@ -16,6 +16,7 @@
   --pf-v5-global--Color--dark-100: #f5deb3;
   --pf-v5-global--Color--dark-200: #d8c193;
   --pf-v5-global--Color--light-100: #f5deb3;
+  --pf-v5-global--Color--light-200: #d8c193;
   --pf-v5-global--BackgroundColor--100: #000;
   --pf-v5-global--BackgroundColor--200: #111;
   --pf-v5-global--BackgroundColor--300: #1c1c1c;
@@ -34,6 +35,8 @@
   --pf-v5-global--BorderRadius--lg: 0;
   --pf-v5-global--primary-color--100: #daa520;
   --pf-v5-global--primary-color--200: #f5deb3;
+  --pf-v5-global--primary-color--light-100: #daa520;
+  --pf-v5-global--primary-color--dark-100: #daa520;
   --pf-v5-global--active-color--100: #daa520;
   --pf-v5-global--active-color--400: #daa520;
   --pf-v5-global--link--Color: #f5deb3;
@@ -47,4 +50,12 @@
   --pf-v5-global--disabled-color--100: #b0a07c;
   --pf-v5-global--disabled-color--200: #3a3a3a;
   --pf-v5-global--disabled-color--300: #1c1c1c;
+}
+body {
+  color: #f5deb3;
+}
+/* The standard list has thick light rules between the rows. */
+.pf-v5-c-data-list.pf-v5-c-data-list {
+  --pf-v5-c-data-list--BorderTopColor: #333;
+  --pf-v5-c-data-list__item--BorderBottomColor: #333;
 }
