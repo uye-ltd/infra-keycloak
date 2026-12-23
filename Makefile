@@ -1,4 +1,4 @@
-.PHONY: env build up apply admin down clean logs status lint test
+.PHONY: env build up apply admin down clean logs status themes lint theme-check test
 
 COMPOSE = docker compose -f docker/docker-compose.yml
 
@@ -38,11 +38,22 @@ logs:
 status:
 	$(COMPOSE) ps
 
+# The login pages with made-up data, without a Keycloak. Needs mise; see AGENTS.md, "Themes".
+themes: theme/node_modules
+	cd theme && pnpm dev
+
+theme/node_modules: theme/pnpm-lock.yaml
+	cd theme && pnpm install --frozen-lockfile && touch node_modules
+
 lint:
 	tests/lint.sh
 	tests/promote-images.sh
 
+theme-check: theme/node_modules
+	cd theme && pnpm check
+
 # Uses its own Compose project, ports and volume; the local stack is not touched.
-test: lint
+test: lint theme-check
 	tests/stack.sh
 	tests/upgrade.sh
+	tests/browser.sh

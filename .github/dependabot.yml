@@ -8,6 +8,21 @@ updates:
       actions:
         patterns: ['*']
 
+  # Login themes. Raise Keycloakify only to a version that supports the Keycloak in docker/keycloak.
+  - package-ecosystem: npm
+    directory: /theme
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    ignore:
+      # typescript-eslint does not support TypeScript 7.
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
+    groups:
+      themes:
+        patterns: ['*']
+
   # Patch releases only. A minor or major release migrates the database schema and is upgraded by
   # hand after a fresh backup; see README, Upgrades.
   - package-ecosystem: docker
