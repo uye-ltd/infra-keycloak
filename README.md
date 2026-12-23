@@ -11,7 +11,7 @@ Single sign-on for UYE at `https://auth.uye.rocks`, on Keycloak 26.8. This repos
 |---|---|---|
 | `master` | Keycloak administrators | MFA required, Keycloak's short default sessions |
 | `uye-internal` | Internal tools (Grafana) | MFA required, 30 day sessions |
-| `uye` | Applications | Email and password or passkey, TOTP optional, 30 day sessions, registration off |
+| `uye` | Applications | Email and password or passkey, TOTP optional, 30 day sessions, registration off, Turnstile and Google off until their keys exist |
 
 "MFA required" means a user-verified passkey, or a password with TOTP, a recovery code or a passkey. An account with no second factor must set up TOTP and recovery codes before its first login completes. The password grant is refused.
 
@@ -102,7 +102,12 @@ A one-shot container without ports, for example `docker run --rm --network auth-
 |---|---|---|
 | `UYE_INVITE_EMAIL` | the person | personal data |
 
-Every value marked secret, except the database and temporary passwords, must be 64 lowercase hex characters (`openssl rand -hex 32`); the job refuses others. The job ignores variables it does not know, such as the names that older callers of `invite` pass. `docker run --env-file` does not strip quotes, so write bare `KEY=value` lines. Leave `WEBAUTHN_RP_ID` unset in production: the default is `uye.rocks`, and changing it later invalidates every passkey. Leave `LOGIN_THEME` unset too; only tests use it.
+| Optional variable for `bootstrap` and `apply` | Value | Secret |
+|---|---|---|
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | both or none | the second |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | both or none | the second |
+
+These four may have letters, digits, `.`, `-` and `_`. Every other value marked secret, except the database and temporary passwords, must be 64 lowercase hex characters (`openssl rand -hex 32`); the job refuses others. The job ignores variables it does not know, such as the names that older callers of `invite` pass. `docker run --env-file` does not strip quotes, so write bare `KEY=value` lines. Leave `WEBAUTHN_RP_ID` unset in production: the default is `uye.rocks`, and changing it later invalidates every passkey. Leave `LOGIN_THEME` unset too; only tests use it.
 
 ### Networks
 
@@ -110,7 +115,7 @@ Every value marked secret, except the database and temporary passwords, must be 
 |---|---|---|
 | `auth-net`, internal | Keycloak, the config job, Grafana, uye-gate, backends that verify tokens | token, JWKS and Admin API at `http://keycloak:8080`; back-channel logout at `http://uye-gate:8000` |
 | `postgres-net` | Keycloak | database |
-| `keycloak-egress` | Keycloak | loopback port now; Google and Turnstile in stage 4 |
+| `keycloak-egress` | Keycloak | loopback port; `challenges.cloudflare.com`, `oauth2.googleapis.com` and `www.googleapis.com` |
 | `mail-net`, internal | Keycloak, the relay | outgoing mail to `uye-mail:25` |
 
 Metrics are scraped at `keycloak:9000/metrics`.
@@ -163,24 +168,104 @@ Nobody gets `access` by default. `invite` grants it, and so does the console: Us
 | Reset request, new password | "Forgot password?" and its link, the invitation, "Update" in the account pages, the first login of the administrator |
 | Connect an app, recovery codes | First login in `uye-internal`; the account pages |
 | Add a passkey, passkey failed, remove a method | The account pages |
-| Check your mail | First login with an address that is not verified; after registration |
+| Check your mail | First login with an address that is not verified; after registration; to link Google to an account |
 | One more step, done | Links from mails: invitation, confirmation, reset |
 | Error, page expired, sign out | Everywhere |
-| Registration, Google button | Not yet: both are off in the realm |
+| Registration, Google button, consent after Google | When they are on; see "Registration, Turnstile and Google" |
 
 Every other page shows Keycloakify's content in the look of the theme.
 
 - **The pages of our themes need JavaScript**, because Keycloakify renders them in the browser. Without it they say so. The pages of `master`, the mails and their plain text version work without it.
-- The browser loads nothing from other hosts: fonts (OFL, Latin, with their licences) and pictures are in the jar. Keycloak's Content-Security-Policy is unchanged.
+- The browser loads nothing from other hosts, except Turnstile on the registration and reset pages. Fonts (OFL, Latin, with their licences) and pictures are in the jar.
 - The page source holds only what the pages use. `theme/vite.config.ts` lists what is left out, for example the internal logout address of a client.
-- **Back to the standard pages without a new image:** in the console of `master` choose `keycloak.v2` under Realm settings, Themes, Login theme, in `uye` and `uye-internal`, and in the client `lexikon` under Login settings. It works at once and lasts until the job applies the realms again, that is until the next release or a changed secret.
+- **Back to the standard pages without a new image:** in the console of `master` choose `keycloak.v2` under Realm settings, Themes, Login theme, in `uye` and `uye-internal`, and in the client `lexikon` under Login settings. It works at once and lasts until the job applies the realms again, that is until the next release or a changed secret. With Turnstile on, nobody can reset a password meanwhile.
 
-### Prepared for later
+## Registration, Turnstile and Google
 
-- **Turnstile:** the registration and reset pages show the widget when the server sets the form attribute `turnstileSiteKey` and adds the script of Turnstile, as Keycloak's own reCAPTCHA step does. The realm's `frame-src` must then allow `https://challenges.cloudflare.com`.
-- **Consent:** switch on "Terms and conditions" in the registration flow and the checkbox appears. Put the address of the privacy policy in `theme/src/login/site.ts`; until then the words are not a link.
-- **Google:** the button appears with the identity provider `google`, sepia in `uye`, in colour in `lexikon`, never in `uyepress`.
-- **Registration:** with "Verify email" on, Keycloak asks for the password after the address is confirmed, not on the registration page. Both ways work in the themes. `always_set_password_on_register_form` in the flow's password step brings the field back; Keycloak calls that setting deprecated and less safe, because it lets somebody set a password for an address that is not theirs.
+All of this concerns the realm `uye` only. `master` and `uye-internal` have no registration, no Turnstile and no other provider.
+
+| | Without its keys | With its keys |
+|---|---|---|
+| Turnstile | The reset page is as it was; registration cannot be opened | On the reset page, and on the registration page once that is open |
+| Google | No button; the address of the login is refused | The button logs in and links existing accounts. It creates accounts only while registration is open |
+
+The job switches a feature on when it has both values of its pair, and off when it has none. Half a pair is an error.
+
+### Opening registration
+
+Change one line in `docker/config/realms/uye.yaml`, last of all:
+
+```yaml
+registrationAllowed: true
+```
+
+- **The job refuses this line without the Turnstile keys**, before it changes anything. If the keys disappear later, every run fails and the realm keeps its last configuration, so Turnstile stays on. The group in `uye-deploy` shows the reason.
+- Turnstile is a required step of the registration even without keys, and then refuses everybody. So a registration opened by hand in the console lets nobody in, and the next run closes it.
+- The same line lets Google create accounts. Keycloak itself would create them also while registration is off; the step `uye-idp-registration` stops that.
+- The tests cover both positions of the line, so nothing else has to change.
+- The local stack then needs a value in both Turnstile variables too.
+- First publish the privacy policy and put its address in `theme/src/login/site.ts`. Until then the words beside the checkbox are not a link.
+
+### What a new user does
+
+1. Email, consent and Turnstile on the registration page. The checkbox is required; Keycloak stores the time in the user attribute `terms_and_conditions`, in seconds since 1970.
+2. The link in the mail, which verifies the address.
+3. The password.
+
+With Google: the account, the consent on a page of its own, then the same mail. Google vouches only for its own mail domains, so Keycloak checks every address itself (`trustEmail: false`). No names are stored and no tokens of Google.
+
+**The other way, as in the approved mockup: the password on the registration page.** Set `always_set_password_on_register_form: "true"` in `uye.yaml`; pages and tests are ready. Keycloak calls this setting deprecated and less safe: somebody can register an address that is not theirs with a password they know, and when the owner opens the link in the mail, that password works.
+
+### Google and existing accounts
+
+- An account with the same address is never linked by itself. The person opens a link from a mail or enters the password of the account.
+- The password of an account whose address was never verified is removed when the owner of the address comes with Google.
+- Google replaces the password and nothing more: with TOTP set up, the code is asked after every login with Google.
+- **uyepress (stage 5):** its page has no Google button, but one session serves all clients of `uye`. Somebody can log in with Google elsewhere and then open uyepress. So its backend must check the role and an `acr` of the second level, and its client must ask for that level. A session from Google or from a password alone does not have it.
+
+### Turnstile
+
+`providers/turnstile/` is a small Java module with two steps for Turnstile, the two steps for Google, and the messages. The image build compiles and tests it against the Keycloak of the image. Nothing is packed into the jar.
+
+- A request is refused unless Cloudflare answers `200` with `success`, our hostname and the name of the page (`register`, `reset`) within 5 seconds. The log has `Turnstile refused: <page>: <reason>` without the address, the token or the key; the event has the error `turnstile_failed`.
+- The reset checks Turnstile before it looks for the user, so the answer is the same for every address.
+- The address of the visitor is not sent to Cloudflare.
+- **The secret key is in the configuration of the two steps**, which the job fills from `$(env:TURNSTILE_SECRET_KEY)`, like the secrets of the clients. An option of the server would need a restart for every change, and the job could not know whether the key exists, so it could not refuse an open registration. Keycloak treats the value as a secret: the console, the export and the admin events show asterisks.
+- The address of Cloudflare is fixed in the code. In the tests its name leads to `tests/outside.py`.
+- The realm's Content-Security-Policy is unchanged. The step adds `https://challenges.cloudflare.com` to `frame-src` for its own page only. Keycloak sets no `script-src`.
+- The standard theme has no place for the box. While Turnstile is on, do not leave `uye` on `keycloak.v2`: nobody could reset a password.
+- Cloudflare's test keys do not work here: with them the answer names another host and no page.
+
+### Keys of Cloudflare and Google
+
+infra-ansible, README, "Turnstile and Google", says where the values go.
+
+**Cloudflare**, Turnstile, Add widget:
+
+| Field | Value |
+|---|---|
+| Widget name | any |
+| Hostname | `auth.uye.rocks` only; every subdomain of an entry is allowed too |
+| Widget mode | Managed |
+| Pre-clearance | No |
+
+It shows the site key and the secret key.
+
+**Google Cloud console**, a project of its own, Google Auth Platform:
+
+| Page | Field | Value |
+|---|---|---|
+| Branding | App name, User support email, Developer contact | yours. No logo: it needs a verification by Google |
+| Branding | Authorized domains | `uye.rocks` |
+| Branding | Application home page, privacy policy | needed to publish the app |
+| Audience | User type | External |
+| Audience | Publishing status | "Testing" is enough at first: apps that ask only for `openid` and the email have no list of test users. Publish the app before registration opens |
+| Data access | Scopes | `openid` and `.../auth/userinfo.email`, nothing else |
+| Clients | Application type | Web application |
+| Clients | Authorized JavaScript origins | empty |
+| Clients | Authorized redirect URIs | `https://auth.uye.rocks/realms/uye/broker/google/endpoint` |
+
+Google shows the client secret only once, when the client is created.
 
 ## Mail
 
@@ -204,8 +289,9 @@ Registration is off, so people come in through `invite`. On the server run `play
 
 - Keycloak sends one mail with a link that works once within 3 days. It verifies the address and asks for a password, then shows a link to Lexikon. It opens no session.
 - `invite` never sets a password and never marks an address as verified. Only opening the link does that.
-- Repeat it to send the mail again. An older unused link stays valid until its 3 days are over.
-- Someone who can already log in gets only the role. If their address is not verified, the mail asks for that alone and their password stays.
+- Someone who can already log in, with a password, a passkey or Google, gets only the role and keeps everything.
+- **An account whose address was never verified is deleted and created again.** Nobody could log in to it yet, and anybody could have registered it, so no password, second factor or linked identity in it is trusted. Roles given to it by hand are lost.
+- So repeat the command to send the mail again. The older link then stops working.
 - A disabled user is refused and stays disabled.
 - If the mail cannot be handed to the relay, the command fails after granting the role. Repeat it.
 - The output never contains the address. Keycloak's own event log does.
@@ -223,7 +309,7 @@ An interrupted run is repeated with the same command: until step 3 finishes the 
 
 - The job overwrites every setting declared in YAML, so manual changes to declared settings do not last. Undeclared settings are left alone.
 - It never deletes anything. Users, their roles, and clients, roles or groups created by hand survive. An entity removed from YAML must also be deleted in the console.
-- Changing a login flow recreates it: logins in progress fail and must be restarted.
+- Changing a login flow recreates it: logins in progress fail and must be restarted. Switching Turnstile on or off does this to the reset flow of `uye`.
 - People are never listed in YAML, because this repository is public.
 
 ## Recovery
