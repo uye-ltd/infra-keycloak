@@ -6,9 +6,10 @@ export interface KcContextExtension {
   properties: Record<string, string>;
 }
 
-// Set by the provider that checks Cloudflare Turnstile; the README says how.
-interface WithTurnstile {
+// Set by ../../providers/turnstile when the page needs an answer of Cloudflare Turnstile.
+export interface WithTurnstile {
   turnstileSiteKey?: string;
+  turnstileAction?: string;
 }
 
 export type KcContextExtensionPerPage = {

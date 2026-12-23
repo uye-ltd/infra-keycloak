@@ -6,7 +6,15 @@ import type { KcContext } from './KcContext';
 import { PageContext } from './page';
 import { Screen } from './Screen';
 import Login from './pages/Login';
-import { CheckMail, Failure, Info, PageExpired, SignOut } from './pages/Messages';
+import {
+  CheckLinkMail,
+  CheckMail,
+  Failure,
+  Info,
+  PageExpired,
+  SignOut,
+  Terms,
+} from './pages/Messages';
 import { NewPassword, ResetPassword } from './pages/Password';
 import Register from './pages/Register';
 import { ChooseMethod, LoginOtp, Passkey, RecoveryCode } from './pages/SecondStep';
@@ -69,6 +77,10 @@ function Page({ kcContext, i18n }: { kcContext: KcContext; i18n: I18n }) {
       return <RemoveMethod kcContext={kcContext} />;
     case 'login-verify-email.ftl':
       return <CheckMail kcContext={kcContext} />;
+    case 'login-idp-link-email.ftl':
+      return <CheckLinkMail kcContext={kcContext} />;
+    case 'terms.ftl':
+      return <Terms kcContext={kcContext} />;
     case 'info.ftl':
       return <Info kcContext={kcContext} />;
     case 'error.ftl':

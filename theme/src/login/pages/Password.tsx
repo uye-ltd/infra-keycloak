@@ -33,7 +33,7 @@ export function ResetPassword({
           fields: (
             <>
               <UserField value={auth.attemptedUsername} error={error || undefined} />
-              <Turnstile siteKey={kcContext.turnstileSiteKey} />
+              <Turnstile page={kcContext} />
             </>
           ),
           submit: t('sendLink'),
