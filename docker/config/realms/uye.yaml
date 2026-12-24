@@ -2,9 +2,9 @@
 realm: uye
 enabled: true
 displayName: UYE
-# `true` opens registration, also through Google; see README, Registration. The job refuses `true`
-# without the Turnstile keys.
-registrationAllowed: false
+# `true` opens registration for the whole realm, also through Google; see README, Registration. The
+# job refuses `true` without the Turnstile keys.
+registrationAllowed: true
 registrationEmailAsUsername: true
 loginWithEmailAllowed: true
 duplicateEmailsAllowed: false

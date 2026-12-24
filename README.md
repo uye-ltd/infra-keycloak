@@ -11,7 +11,7 @@ Single sign-on for UYE at `https://auth.uye.rocks`, on Keycloak 26.8. This repos
 |---|---|---|
 | `master` | Keycloak administrators | MFA required, Keycloak's short default sessions |
 | `uye-internal` | Internal tools (Grafana) | MFA required, 30 day sessions |
-| `uye` | Applications | Email and password or passkey, TOTP optional except for uyepress, 30 day sessions, registration off, Turnstile and Google off until their keys exist |
+| `uye` | Applications | Email and password or passkey, TOTP optional except for uyepress, 30 day sessions, registration open to everybody, which needs the Turnstile keys, Google off until its keys exist |
 
 "MFA required" means a user-verified passkey, or a password with TOTP, a recovery code or a passkey. An account with no second factor must set up TOTP and recovery codes before its first login completes. The password grant is refused.
 
@@ -20,13 +20,15 @@ Everything is in English. Accounts in `uye` have an email, and a username where 
 ## Local use
 
 ```bash
-make up       # creates docker/.env with random secrets, builds, starts, runs bootstrap
+make up       # creates docker/.env with random secrets, builds, starts, runs bootstrap; needs Turnstile, see below
 make admin    # creates the admin from UYE_ADMIN_* in docker/.env
 make apply    # rebuilds the config image and applies the realm files
 make themes   # shows the login pages with made-up data, without a Keycloak; needs mise
 make test     # everything CI runs, on a separate disposable stack
 make clean    # removes the stack and its database
 ```
+
+Registration is open, so the job refuses to run without Turnstile. Run `make env` first and set both variables in `docker/.env`. The test keys of Cloudflare draw the box, but the server refuses their answers, so registration and password reset need a real pair.
 
 Keycloak listens on `http://localhost:8016` and Mailpit on `http://localhost:8025`. Passkeys work locally because `WEBAUTHN_RP_ID` is `localhost` there. All mail lands in Mailpit, which answers as `uye-mail:25` there.
 
@@ -264,18 +266,26 @@ The job switches a feature on when it has both values of its pair, and off when 
 
 ### Opening registration
 
-Change one line in `docker/config/realms/uye.yaml`, last of all:
+One line in `docker/config/realms/uye.yaml` opens it, and `false` closes it again:
 
 ```yaml
 registrationAllowed: true
 ```
 
+**Before this line is merged:**
+
+1. Both Turnstile keys are on the server, and the log of the job says `Turnstile: on`.
+2. The page `https://lexikon.uye.rocks/privacy` is public.
+
+What it does:
+
+- **It opens the whole realm `uye`, not one site.** The login pages of Lexikon and uyeradio show "Sign up", and any client of the realm can lead to the registration page.
+- An account alone opens uyeradio only. Lexikon still admits only the role `access`, and uyepress only `admin` with a second factor. Nobody gets a role by registering.
 - **The job refuses this line without the Turnstile keys**, before it changes anything. If the keys disappear later, every run fails and the realm keeps its last configuration, so Turnstile stays on. The group in `uye-deploy` shows the reason.
 - Turnstile is a required step of the registration even without keys, and then refuses everybody. So a registration opened by hand in the console lets nobody in, and the next run closes it.
 - The same line lets Google create accounts. Keycloak itself would create them also while registration is off; the step `uye-idp-registration` stops that.
 - The tests cover both positions of the line, so nothing else has to change.
-- The local stack then needs a value in both Turnstile variables too.
-- The words beside the checkbox link to the privacy policy, `https://lexikon.uye.rocks/privacy`, a page of the Lexikon web client. Its address is in `theme/src/login/site.ts`. It has to be public before registration opens.
+- The words beside the checkbox link to the privacy policy, `https://lexikon.uye.rocks/privacy`, a page of the Lexikon web client. Its address is in `theme/src/login/site.ts`.
 
 ### What a new user does
 

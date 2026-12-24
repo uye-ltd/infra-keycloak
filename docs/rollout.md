@@ -535,7 +535,7 @@ Status: not merged. The contract is in the README: "uyeradio".
 1. Merge this pull request. Keycloak restarts, logins pause for about a minute. Check: the log of the job says `uyeradio: off, no secret`; a login to Lexikon and to uyepress works and asks for no name.
 2. Merge uye-gate. Nothing changes for the other sites.
 3. infra-ansible, in one change: the key `UYERADIO_CLIENT_SECRET` for `uye-keycloak-sync`, the secret, and the variables and networks of the site for the gate. Run `playbooks/uyeradio.yml`, which also applies this repository and uye-gate. Check: `uyeradio: on` in the log of the job.
-4. Open registration, a change of its own: README, "Registration". Until then `/auth/register` ends at an error page of Keycloak. The site always shows the link to it, so this comes before the edge.
+4. Open registration, a change of its own. Before the merge: both Turnstile keys are on the server and `https://lexikon.uye.rocks/privacy` is public; README, "Opening registration". Until then `/auth/register` ends at an error page of Keycloak. The site always shows the link to it, so this comes before the edge.
 5. The edge: `/auth/` of `radio.uye.rocks` to the gate, with the query strings redacted, as for Lexikon. Check: a login with an existing account asks for a name once.
 
 ### Way back
