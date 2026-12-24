@@ -395,9 +395,7 @@ After every merge wait for `ok` of the group in `/run/uye-deploy/status.json`. A
 6. **Privacy policy:** publish the text at a public address, put the address in `theme/src/login/site.ts` and release it. It needs at least: what is stored (address, time of consent, logins with the IP address for 30 days in Keycloak and in the logs), Brevo, Cloudflare Turnstile and Google as recipients, how to have an account deleted, a contact. Check: the words beside the checkbox and on the consent page are a link. Decide in the same release where the password is asked: README, "What a new user does".
 
    Way back: revert.
-7. **Google app:** enter the home page and the privacy policy under Branding, then Audience, "Publish app". The scopes `openid` and `email` need no verification by Google, a logo would. Check: the login works with a Google account that is not yours.
-
-   Way back: "Back to testing".
+7. **Google app:** not needed. Google is off since stage 6, until the site for radio; README, "Turning Google on for one site".
 8. **DNS:** the table below. Check: `dig +short auth.uye.rocks @1.1.1.1` and the same for `lexikon` answer like `press`; on LAN and VPN nothing changes; from outside both sites answer `403`.
 
    Way back: delete the records. They stay in caches for five minutes.
@@ -407,7 +405,7 @@ After every merge wait for `ok` of the group in `/run/uye-deploy/status.json`. A
 10. **Lexikon:** the same with infra-edge#25 and the second list.
 
     Way back: revert it.
-11. **Registration, last:** after some quiet days, one line in a release of its own: README, "Opening registration". Check from a mobile network: a new account by mail and one with Google end in Lexikon with the message about missing access, because the role `access` still comes only by invitation or by hand. Then watch the mails, failed logins and Turnstile refusals in Grafana for a week.
+11. **Registration, last:** after some quiet days, one line in a release of its own: README, "Opening registration". Check from a mobile network: a new account by mail ends in Lexikon with the message about missing access, because the role `access` still comes only by invitation or by hand. Then watch the mails, failed logins and Turnstile refusals in Grafana for a week.
 
     Way back: set the line back and release. Accounts that exist stay. Faster, until the release is through: switch "User registration" off in the console of `uye`.
 
@@ -520,3 +518,27 @@ The contract is in the READMEs: here "uyepress" and "Levels", in uye-gate "uyepr
 - Step 6: revert uyepress#19 first; nothing below helps without the password.
 - Step 4: revert the edge. The password then works without the gate and without Keycloak.
 - Step 1: revert the edge, set the switch to `false` and run `keycloak.yml -e uye_deploy_remove_groups=uyepress-keycloak-login`.
+
+## Stage 6: Google off, a mail server of our own
+
+### Google
+
+- No current site needs the login with Google, so its client ID in infra-ansible is empty and `keycloak.yml` removed both keys. The button is gone and the address of the login is refused. Passwords, passkeys and the links of accounts stay.
+- The privacy policy of Lexikon no longer names Google.
+
+### Mail server
+
+`uye-mail-server` receives mail for `uye.rocks` in one mailbox, `admin@`; `privacy@`, which the privacy policy names, leads to it. Contract: `uye-mail`, `server/README.md`. Operation, backup and way back: infra-ansible README, "uye-mail-server".
+
+- Installed: [uye-mail#4](https://github.com/uye-ltd/uye-mail/pull/4), [infra-ansible#34](https://github.com/uye-ltd/infra-ansible/pull/34), [infra-edge#27](https://github.com/uye-ltd/infra-edge/pull/27) (TLS on 993 and 465, LAN and VPN only), [infra-telemetry#9](https://github.com/uye-ltd/infra-telemetry/pull/9), [infra-observability#17](https://github.com/uye-ltd/infra-observability/pull/17).
+- A release group of its own, not a second image in `uye-mail`: the executor refuses a new image at a commit it has accepted, and a failed server must not roll back the relay.
+- The container hides mail addresses in its log itself, so infra-telemetry needed no rule for that.
+
+Left, in this order:
+
+1. The owner logs in with a mail program on LAN or VPN.
+2. Router: TCP 25 to the server, port 25. DNS: `A mail`, the same address as `press`, DNS only. Check from outside that `mail.uye.rocks:25` answers.
+3. MX: `10 mail.uye.rocks` instead of the five `eforward*` records. Check: a mail from outside to `privacy@` arrives, the answer to it passes DKIM and DMARC, and a reset mail of Keycloak to an address at `uye.rocks` lands in the inbox.
+4. The morning after: the first backup exists. A week later: take `include:spf.efwd.registrar-servers.com` out of the SPF record. A month later: `CATCH_ALL` off.
+
+Opening the sites (stage 4E, from step 8) waits for step 3. Way back: the old MX records, then the router rule.

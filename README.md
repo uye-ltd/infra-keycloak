@@ -11,7 +11,7 @@ Single sign-on for UYE at `https://auth.uye.rocks`, on Keycloak 26.8. This repos
 |---|---|---|
 | `master` | Keycloak administrators | MFA required, Keycloak's short default sessions |
 | `uye-internal` | Internal tools (Grafana) | MFA required, 30 day sessions |
-| `uye` | Applications | Email and password or passkey, TOTP optional except for uyepress, 30 day sessions, registration off, Turnstile and Google off until their keys exist |
+| `uye` | Applications | Email and password or passkey, TOTP optional except for uyepress, 30 day sessions, registration off, Turnstile on, Google off |
 
 "MFA required" means a user-verified passkey, or a password with TOTP, a recovery code or a passkey. An account with no second factor must set up TOTP and recovery codes before its first login completes. The password grant is refused.
 
@@ -311,6 +311,15 @@ It shows the site key and the secret key.
 | Clients | Authorized redirect URIs | `https://auth.uye.rocks/realms/uye/broker/google/endpoint` |
 
 Google shows the client secret only once, when the client is created.
+
+### Turning Google on for one site
+
+Google is off in production: no current site uses it, and a later site for radio will. Its client in the Google Cloud console, the Keychain item and the links of existing accounts stay. The keys turn it on for every client of `uye`, so before the client ID goes back into `host_vars`:
+
+- Show the button only to the clients that use it. `theme/src/login/pages/Login.tsx` hides it only on the page of uyepress.
+- Refuse it on the server for the other clients. A hidden button does not stop the address of the login, `/realms/uye/broker/google/login`.
+- Add Google to the privacy policy: the account ID and address that Keycloak stores, and Google as a participant.
+- Publish the app: Branding, home page and privacy policy, then Audience, "Publish app".
 
 ## Mail
 
