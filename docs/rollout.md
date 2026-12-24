@@ -528,4 +528,17 @@ The contract is in the READMEs: here "uyepress" and "Levels", in uye-gate "uyepr
 
 ### Mail server
 
-The privacy policy names `privacy@uye.rocks`. A mail server in `uye-mail` will receive it; until then nothing does. Opening the sites (stage 4E, from step 8) waits for that.
+`uye-mail-server` receives mail for `uye.rocks` in one mailbox, `admin@`; `privacy@`, which the privacy policy names, leads to it. Contract: `uye-mail`, `server/README.md`. Operation, backup and way back: infra-ansible README, "uye-mail-server".
+
+- Installed: [uye-mail#4](https://github.com/uye-ltd/uye-mail/pull/4), [infra-ansible#34](https://github.com/uye-ltd/infra-ansible/pull/34), [infra-edge#27](https://github.com/uye-ltd/infra-edge/pull/27) (TLS on 993 and 465, LAN and VPN only), [infra-telemetry#9](https://github.com/uye-ltd/infra-telemetry/pull/9), [infra-observability#17](https://github.com/uye-ltd/infra-observability/pull/17).
+- A release group of its own, not a second image in `uye-mail`: the executor refuses a new image at a commit it has accepted, and a failed server must not roll back the relay.
+- The container hides mail addresses in its log itself, so infra-telemetry needed no rule for that.
+
+Left, in this order:
+
+1. The owner logs in with a mail program on LAN or VPN.
+2. Router: TCP 25 to the server, port 25. DNS: `A mail`, the same address as `press`, DNS only. Check from outside that `mail.uye.rocks:25` answers.
+3. MX: `10 mail.uye.rocks` instead of the five `eforward*` records. Check: a mail from outside to `privacy@` arrives, the answer to it passes DKIM and DMARC, and a reset mail of Keycloak to an address at `uye.rocks` lands in the inbox.
+4. The morning after: the first backup exists. A week later: take `include:spf.efwd.registrar-servers.com` out of the SPF record. A month later: `CATCH_ALL` off.
+
+Opening the sites (stage 4E, from step 8) waits for step 3. Way back: the old MX records, then the router rule.
