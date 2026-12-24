@@ -395,9 +395,7 @@ After every merge wait for `ok` of the group in `/run/uye-deploy/status.json`. A
 6. **Privacy policy:** publish the text at a public address, put the address in `theme/src/login/site.ts` and release it. It needs at least: what is stored (address, time of consent, logins with the IP address for 30 days in Keycloak and in the logs), Brevo, Cloudflare Turnstile and Google as recipients, how to have an account deleted, a contact. Check: the words beside the checkbox and on the consent page are a link. Decide in the same release where the password is asked: README, "What a new user does".
 
    Way back: revert.
-7. **Google app:** enter the home page and the privacy policy under Branding, then Audience, "Publish app". The scopes `openid` and `email` need no verification by Google, a logo would. Check: the login works with a Google account that is not yours.
-
-   Way back: "Back to testing".
+7. **Google app:** not needed. Google is off since stage 6, until the site for radio; README, "Turning Google on for one site".
 8. **DNS:** the table below. Check: `dig +short auth.uye.rocks @1.1.1.1` and the same for `lexikon` answer like `press`; on LAN and VPN nothing changes; from outside both sites answer `403`.
 
    Way back: delete the records. They stay in caches for five minutes.
@@ -407,7 +405,7 @@ After every merge wait for `ok` of the group in `/run/uye-deploy/status.json`. A
 10. **Lexikon:** the same with infra-edge#25 and the second list.
 
     Way back: revert it.
-11. **Registration, last:** after some quiet days, one line in a release of its own: README, "Opening registration". Check from a mobile network: a new account by mail and one with Google end in Lexikon with the message about missing access, because the role `access` still comes only by invitation or by hand. Then watch the mails, failed logins and Turnstile refusals in Grafana for a week.
+11. **Registration, last:** after some quiet days, one line in a release of its own: README, "Opening registration". Check from a mobile network: a new account by mail ends in Lexikon with the message about missing access, because the role `access` still comes only by invitation or by hand. Then watch the mails, failed logins and Turnstile refusals in Grafana for a week.
 
     Way back: set the line back and release. Accounts that exist stay. Faster, until the release is through: switch "User registration" off in the console of `uye`.
 
@@ -520,3 +518,14 @@ The contract is in the READMEs: here "uyepress" and "Levels", in uye-gate "uyepr
 - Step 6: revert uyepress#19 first; nothing below helps without the password.
 - Step 4: revert the edge. The password then works without the gate and without Keycloak.
 - Step 1: revert the edge, set the switch to `false` and run `keycloak.yml -e uye_deploy_remove_groups=uyepress-keycloak-login`.
+
+## Stage 6: Google off, a mail server of our own
+
+### Google
+
+- No current site needs the login with Google, so its client ID in infra-ansible is empty and `keycloak.yml` removed both keys. The button is gone and the address of the login is refused. Passwords, passkeys and the links of accounts stay.
+- The privacy policy of Lexikon no longer names Google.
+
+### Mail server
+
+The privacy policy names `privacy@uye.rocks`. A mail server in `uye-mail` will receive it; until then nothing does. Opening the sites (stage 4E, from step 8) waits for that.
