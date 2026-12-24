@@ -520,3 +520,26 @@ The contract is in the READMEs: here "uyepress" and "Levels", in uye-gate "uyepr
 - Step 6: revert uyepress#19 first; nothing below helps without the password.
 - Step 4: revert the edge. The password then works without the gate and without Keycloak.
 - Step 1: revert the edge, set the switch to `false` and run `keycloak.yml -e uye_deploy_remove_groups=uyepress-keycloak-login`.
+
+## uyeradio: the client, the name and the theme
+
+Status: not merged. The contract is in the README: "uyeradio".
+
+### What was added
+
+- Here: the client `uyeradio`, disabled without `UYERADIO_CLIENT_SECRET`; the attribute `uyeradio_username`, which only this client shows and requires; the validator `uye-unique-name`; the theme `uyeradio`.
+- uye-gate: `/auth/register`, which opens the registration page.
+
+### Order
+
+1. Merge this pull request. Keycloak restarts, logins pause for about a minute. Check: the log of the job says `uyeradio: off, no secret`; a login to Lexikon and to uyepress works and asks for no name.
+2. Merge uye-gate. Nothing changes for the other sites.
+3. infra-ansible, in one change: teach `uye-keycloak-sync` the key `UYERADIO_CLIENT_SECRET`, create the secret, and give the gate all variables of the site and its networks. Run `keycloak.yml`, then `uye-gate.yml`. Check: `uyeradio: on` in the log of the job.
+4. The edge: `/auth/` of `radio.uye.rocks` to the gate, with the query strings redacted, as for Lexikon. Check: a login with an existing account asks for a name once.
+5. Open registration, a change of its own: README, "Registration". Until then `/auth/register` ends at an error page of Keycloak, so the site should not link to it.
+
+### Way back
+
+- Step 5: revert it. Accounts stay.
+- Step 3: take the variables of the site from the gate, all together, then the secret from the job, which disables the client.
+- Step 1: revert it only after step 3. The names are then outside the user profile, and Keycloak may drop one when an account is saved. Such an account is asked for a name again.

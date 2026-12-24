@@ -15,7 +15,7 @@ Single sign-on for UYE at `https://auth.uye.rocks`, on Keycloak 26.8. This repos
 
 "MFA required" means a user-verified passkey, or a password with TOTP, a recovery code or a passkey. An account with no second factor must set up TOTP and recovery codes before its first login completes. The password grant is refused.
 
-Everything is in English. Accounts in `uye` have an email and nothing else: Keycloak never asks for a name there. In `uye-internal` names are optional.
+Everything is in English. Accounts in `uye` have an email, and a username where they use uyeradio. Keycloak never asks for a first or last name there. In `uye-internal` names are optional.
 
 ## Local use
 
@@ -107,6 +107,7 @@ A one-shot container without ports, for example `docker run --rm --network auth-
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | both or none | the second |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | both or none | the second |
 | `UYEPRESS_CLIENT_SECRET` | same value as `APP_SITES__UYEPRESS__CLIENT_SECRET` of uye-gate; without it the client exists but is disabled | yes |
+| `UYERADIO_CLIENT_SECRET` | same value as `APP_SITES__UYERADIO__CLIENT_SECRET` of uye-gate; without it the client exists but is disabled | yes |
 
 The values of Cloudflare and Google may have letters, digits, `.`, `-` and `_`. Every other value marked secret, except the database and temporary passwords, must be 64 lowercase hex characters (`openssl rand -hex 32`); the job refuses others. The job ignores variables it does not know, such as the names that older callers of `invite` pass. `docker run --env-file` does not strip quotes, so write bare `KEY=value` lines. Leave `WEBAUTHN_RP_ID` unset in production: the default is `uye.rocks`, and changing it later invalidates every passkey. Leave `LOGIN_THEME` unset too; only tests use it.
 
@@ -164,6 +165,30 @@ The admin area, also behind uye-gate. As for Lexikon, except:
 
 Only the owner grants `admin`, by hand in the console and after the check below.
 
+### uyeradio
+
+The radio, also behind uye-gate, open to every account of `uye`: no role and no second factor. As for Lexikon, except:
+
+| Setting | Value |
+|---|---|
+| Client ID | `uyeradio`, disabled until the job has `UYERADIO_CLIENT_SECRET` |
+| Redirect URI | `https://radio.uye.rocks/auth/callback` |
+| Post-logout URI | `https://radio.uye.rocks/` |
+| Access token | `aud` is `uyeradio-api`, `azp` is `uyeradio` |
+| Name claim | `uyeradio_username` in the access token only |
+| Role claim | none |
+
+The username is the user attribute `uyeradio_username`:
+
+- 2 to 32 characters, `^[A-Za-z0-9][A-Za-z0-9_-]*$`, unique ignoring case. The case is kept.
+- **Only uyeradio sees it.** The attribute is bound to the client scope `uyeradio`, which belongs to this client alone. The registration page of uyeradio has the field; those of the other sites, their tokens and the account pages do not, and they cannot change or remove it. Administrators always see it in the console.
+- An account without one is asked at its next login to uyeradio, also inside an open session and after Google. The login does not finish without it.
+- **Whoever has a name keeps it.** Only an administrator can change it: uyeradio stores the name, and a freed one could be taken by somebody else. The backend identifies accounts by `sub`, never by the name.
+- **Two people can take one name in the same moment.** Keycloak checks before it writes and has no unique index for attributes. The unique constraint in the database of uyeradio then refuses the second account. Remove the attribute of that account in the console, Users, Attributes; its next login asks for another name. The same helps when an account was deleted here but not in uyeradio.
+- A token has no `uyeradio_username` when an administrator removed the name after the login. The backend must refuse such a token.
+
+`uye-unique-name` in `providers/turnstile` checks that the name is free and permanent; the other rules are in `uye.yaml`.
+
 ### Levels
 
 The claim `acr` in the access token and the ID token says how strong the login was. It is a string.
@@ -194,11 +219,11 @@ A refusal counts as a failed login. Ten of them, or two within a second, lock th
 
 ## Themes
 
-[Keycloakify](https://docs.keycloakify.dev) builds one jar from `theme/`. It holds the login themes `uye`, `lexikon` and `uyepress`, the account theme `uye` and the mail themes `uye` and `lexikon`.
+[Keycloakify](https://docs.keycloakify.dev) builds one jar from `theme/`. It holds the login themes `uye`, `lexikon`, `uyepress` and `uyeradio`, the account theme `uye` and the mail themes `uye` and `lexikon`.
 
 | | Login pages | Account pages | Mail |
 |---|---|---|---|
-| `uye` | `uye`; the clients `lexikon` and `uyepress` have their own | `uye` | `uye`; `lexikon` for a login to Lexikon and for its invitations |
+| `uye` | `uye`; the clients `lexikon`, `uyepress` and `uyeradio` have their own | `uye` | `uye`; `lexikon` for a login to Lexikon and for its invitations |
 | `uye-internal` | `uye` | `uye` | `uye` |
 | `master` | Keycloak's own | Keycloak's own | none |
 
@@ -215,15 +240,16 @@ A refusal counts as a failed login. Ten of them, or two within a second, lock th
 | Add a passkey, passkey failed, remove a method | The account pages |
 | Check your mail | First login with an address that is not verified; after registration; to link Google to an account |
 | One more step, done | Links from mails: invitation, confirmation, reset |
+| Choose a username | The first login of an existing account to uyeradio |
 | Error, page expired, sign out | Everywhere |
 | Registration, Google button, consent after Google | When they are on; see "Registration, Turnstile and Google" |
 
 Every other page shows Keycloakify's content in the look of the theme.
 
 - **The pages of our themes need JavaScript**, because Keycloakify renders them in the browser. Without it they say so. The pages of `master`, the mails and their plain text version work without it.
-- The browser loads nothing from other hosts, except Turnstile on the registration and reset pages. Fonts (OFL, Latin, with their licences) and pictures are in the jar.
+- The browser loads nothing from other hosts, except Turnstile on the registration and reset pages. Fonts (OFL, Latin, with their licences) and pictures are in the jar. `uyeradio` uses the font Silom where the system has it, that is on macOS; its licence does not allow to ship it, so others get Chakra Petch.
 - The page source holds only what the pages use. `theme/vite.config.ts` lists what is left out, for example the internal logout address of a client.
-- **Back to the standard pages without a new image:** in the console of `master` choose `keycloak.v2` under Realm settings, Themes, Login theme, in `uye` and `uye-internal`, and in the clients `lexikon` and `uyepress` under Login settings. It works at once and lasts until the job applies the realms again, that is until the next release or a changed secret. With Turnstile on, nobody can reset a password meanwhile.
+- **Back to the standard pages without a new image:** in the console of `master` choose `keycloak.v2` under Realm settings, Themes, Login theme, in `uye` and `uye-internal`, and in the clients `lexikon`, `uyepress` and `uyeradio` under Login settings. It works at once and lasts until the job applies the realms again, that is until the next release or a changed secret. With Turnstile on, nobody can reset a password meanwhile.
 
 ## Registration, Turnstile and Google
 
@@ -253,11 +279,11 @@ registrationAllowed: true
 
 ### What a new user does
 
-1. Email, consent and Turnstile on the registration page. The checkbox is required; Keycloak stores the time in the user attribute `terms_and_conditions`, in seconds since 1970.
+1. Email, consent and Turnstile on the registration page, at uyeradio also the username. The checkbox is required; Keycloak stores the time in the user attribute `terms_and_conditions`, in seconds since 1970.
 2. The link in the mail, which verifies the address.
 3. The password.
 
-With Google: the account, the consent on a page of its own, then the same mail. Google vouches only for its own mail domains, so Keycloak checks every address itself (`trustEmail: false`). No names are stored and no tokens of Google.
+With Google: the account, the consent on a page of its own, then the same mail, and at uyeradio the username. Google vouches only for its own mail domains, so Keycloak checks every address itself (`trustEmail: false`). No names are stored and no tokens of Google.
 
 **The other way, as in the approved mockup: the password on the registration page.** Set `always_set_password_on_register_form: "true"` in `uye.yaml`; pages and tests are ready. Keycloak calls this setting deprecated and less safe: somebody can register an address that is not theirs with a password they know, and when the owner opens the link in the mail, that password works.
 
@@ -270,7 +296,7 @@ With Google: the account, the consent on a page of its own, then the same mail. 
 
 ### Turnstile
 
-`providers/turnstile/` is a small Java module with two steps for Turnstile, two steps for Google, their messages and the choice of the mail theme. The image build compiles and tests it against the Keycloak of the image. Nothing is packed into the jar.
+`providers/turnstile/` is a small Java module with two steps for Turnstile, two steps for Google, the check of the username in uyeradio, their messages and the choice of the mail theme. The image build compiles and tests it against the Keycloak of the image. Nothing is packed into the jar.
 
 - A request is refused unless Cloudflare answers `200` with `success`, our hostname and the name of the page (`register`, `reset`) within 5 seconds. The log has `Turnstile refused: <page>: <reason>` without the address, the token or the key; the event has the error `turnstile_failed`.
 - The reset checks Turnstile before it looks for the user, so the answer is the same for every address.
@@ -366,7 +392,7 @@ If `uye-config` stops working, or its secret has to be rotated, stop Keycloak an
 kc.sh bootstrap-admin service --optimized --client-id:env=KC_BOOTSTRAP_ADMIN_CLIENT_ID --client-secret:env=KC_BOOTSTRAP_ADMIN_CLIENT_SECRET
 ```
 
-Start Keycloak and run `bootstrap` with the new `UYE_CONFIG_CLIENT_SECRET`. The Grafana, Lexikon and uyepress secrets need no such step: change one in both places and run `bootstrap`.
+Start Keycloak and run `bootstrap` with the new `UYE_CONFIG_CLIENT_SECRET`. The Grafana, Lexikon, uyepress and uyeradio secrets need no such step: change one in both places and run `bootstrap`.
 
 An administrator who lost every second factor needs another administrator to delete their OTP credential, or the same temporary account.
 

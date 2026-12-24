@@ -14,7 +14,8 @@ INTERNAL_REALM = "uye-internal"
 PASSWORD = "correct-horse-battery"
 GRAFANA_SECRET = os.environ["GRAFANA_CLIENT_SECRET"]
 LEXIKON_REDIRECT = "https://lexikon.uye.rocks/auth/callback"
-SITES = {"lexikon": LEXIKON_REDIRECT, "uyepress": "https://press.uye.rocks/auth/callback"}
+SITES = {"lexikon": LEXIKON_REDIRECT, "uyepress": "https://press.uye.rocks/auth/callback",
+         "uyeradio": "https://radio.uye.rocks/auth/callback"}
 config = Admin("uye-config", os.environ["UYE_CONFIG_CLIENT_SECRET"])
 temporary = Admin(os.environ["KC_BOOTSTRAP_ADMIN_CLIENT_ID"], os.environ["KC_BOOTSTRAP_ADMIN_CLIENT_SECRET"])
 
@@ -98,13 +99,20 @@ def settings():
                f"{realm['realm']}: login, mail and account themes")
     expect(not {"loginTheme", "emailTheme", "accountTheme"} & {k for k, v in master.items() if v},
            "master: only standard themes")
-    lexikon = config("GET", "uye/clients?clientId=lexikon")[0]
-    uyepress = config("GET", "uye/clients?clientId=uyepress")[0]
-    expect([client["attributes"]["login_theme"] for client in (lexikon, uyepress)]
-           == ([forms] * 2 if forms else ["lexikon", "uyepress"]), "uye: Lexikon and uyepress have their own login themes")
+    clients = {name: config("GET", f"uye/clients?clientId={name}")[0] for name in SITES}
+    expect({name: client["attributes"]["login_theme"] for name, client in clients.items()}
+           == {name: forms or name for name in SITES}, "uye: Lexikon, uyepress and uyeradio have their own login themes")
+    expect({name: "uyeradio" in client["defaultClientScopes"] + client["optionalClientScopes"] for name, client in clients.items()}
+           == {"lexikon": False, "uyepress": False, "uyeradio": True}, "uye: the scope of the name belongs to uyeradio alone")
+    scopes = {kind: {scope["name"] for scope in config("GET", f"uye/{path}")} for kind, path in (
+        ("all", "client-scopes"), ("default", "default-default-client-scopes"), ("optional", "default-optional-client-scopes"))}
+    expect({"basic", "acr", "email", "profile", "roles", "uyeradio"} <= scopes["all"]
+           and "uyeradio" not in scopes["default"] | scopes["optional"],
+           "uye: the scopes of Keycloak are there, and a new client does not get the one of uyeradio")
     attributes = {realm: {a["name"]: a for a in config("GET", f"{realm}/users/profile")["attributes"]}
                   for realm in ("uye", INTERNAL_REALM)}
-    expect(set(attributes["uye"]) == {"username", "email"}, "uye: the profile has no names")
+    expect(set(attributes["uye"]) == {"username", "email", "uyeradio_username"},
+           "uye: the profile has no names except the one of uyeradio")
     expect(all("required" not in attributes[INTERNAL_REALM][name] for name in ("firstName", "lastName")),
            f"{INTERNAL_REALM}: names are optional")
 
@@ -220,7 +228,10 @@ def drift():
     flow = config("GET", f"{INTERNAL_REALM}/authentication/flows/browser-mfa/executions")
     otp = next(e for e in flow if e.get("providerId") == "auth-otp-form" and e["requirement"] == "REQUIRED")
     config("PUT", f"{INTERNAL_REALM}/authentication/flows/browser-mfa/executions", {**otp, "requirement": "DISABLED"})
-    print("  registration, token lifetime, login and reset flows, themes, mail server, clients, MFA step and level 2 changed by hand")
+    profile = config("GET", "uye/users/profile")
+    del next(a for a in profile["attributes"] if a["name"] == "uyeradio_username")["selector"]
+    config("PUT", "uye/users/profile", profile)
+    print("  user profile, registration, token lifetime, login and reset flows, themes, mail server, clients, MFA step and level 2 changed by hand")
 
 
 # --- logins --------------------------------------------------------------------------------
@@ -797,12 +808,13 @@ def user_with(name, *factors):
     return user, found
 
 
-def uyepress_off():
-    """As on a server that has no secret for uyepress yet."""
-    client = config("GET", "uye/clients?clientId=uyepress")[0]
-    browser = site_login("uyepress")
-    expect(not client["enabled"] and browser.status == 400 and not browser.forms,
-           "uyepress: without the secret the client exists, but nobody can log in")
+def optional_clients_off():
+    """As on a server that has no secret for uyepress and uyeradio yet."""
+    for name in ("uyepress", "uyeradio"):
+        client = config("GET", f"uye/clients?clientId={name}")[0]
+        browser = site_login(name)
+        expect(not client["enabled"] and browser.status == 400 and not browser.forms,
+               f"{name}: without the secret the client exists, but nobody can log in")
 
 
 def uyepress_client():
@@ -835,6 +847,102 @@ def uyepress_client():
     for grant in ({"grant_type": "client_credentials"}, {"grant_type": "password", "username": name, "password": PASSWORD}):
         status, answer = token_request("uye", {**grant, "client_id": "uyepress", "client_secret": os.environ["UYEPRESS_CLIENT_SECRET"]})
         expect(status in (400, 401) and "access_token" not in answer, f"uyepress: no token for {grant['grant_type']}")
+
+
+RADIO_NAME = "uyeradio_username"
+TAKEN, PERMANENT = "This name is taken.", "A name cannot be changed."
+RULES = "Use 2 to 32 letters, digits, _ or -"
+
+
+def asks_for_name(browser):
+    """Any page with a field for the name in uyeradio."""
+    return f'name="{RADIO_NAME}"' in browser.text
+
+
+def choose_name(browser, name):
+    return browser.submit("kc-update-profile-form", **{RADIO_NAME: name})
+
+
+def uyeradio_client():
+    """What uye-gate and the backend of uyeradio rely on, and who sees the name."""
+    first, second = "radio-one@example.com", "radio-two@example.com"
+    users = {name: create_user("uye", name) for name in (first, second)}
+    for client in ("lexikon", "uyepress"):
+        browser = site_login(client).password(first, PASSWORD)
+        expect(browser.code if client == "lexikon" else refused(browser), f"uyeradio: {client} does not ask an account without a name")
+    browser = site_login("lexikon").password(first, PASSWORD)
+    site_login("uyeradio", browser)
+    expect(browser.code is None and "kc-update-profile-form" in browser.forms and asks_for_name(browser)
+           and 'name="email"' not in browser.text, "uyeradio: an open session without a name is asked for it, and for nothing else")
+    site_login("uyeradio", browser)
+    expect(browser.code is None and asks_for_name(browser), "uyeradio: coming back is no way around it")
+    for name in ("a", "a" * 33, "_abc", "-abc", "a b", "a.b", "имя", "a@example.com", "<b>x</b>"):
+        choose_name(browser, name)
+        expect(browser.code is None and RULES in browser.text, f"uyeradio: the name {name} is refused")
+    choose_name(browser, "")
+    expect(browser.code is None and asks_for_name(browser), "uyeradio: the name cannot be left out")
+    expect(choose_name(browser, "Radio_One-1").code, "uyeradio: a free name completes the login")
+
+    answer = redeem(browser, "uyeradio")
+    access, identity = claims(answer["access_token"]), claims(answer["id_token"])
+    expect((access["iss"], access["aud"], access["azp"], access["sub"], access[RADIO_NAME])
+           == (f"{PUBLIC}/realms/uye", "uyeradio-api", "uyeradio", users[first], "Radio_One-1"),
+           "uyeradio: issuer, audience, client, subject and name in the access token")
+    expect(identity["aud"] == "uyeradio" and identity["sid"] == access["sid"] and RADIO_NAME not in identity
+           and "roles" not in access, "uyeradio: the ID token has no name, and there are no roles")
+    expect(level(browser, "uyeradio", answer) == "1", "uyeradio: a password alone is enough")
+    status, answer = refresh("uyeradio", answer)
+    expect(status == 200 and claims(answer["access_token"])[RADIO_NAME] == "Radio_One-1", "uyeradio: a renewed token keeps the name")
+    expect(RADIO_NAME not in claims(redeem(site_login("lexikon", browser), "lexikon")["access_token"]),
+           "uyeradio: the token of Lexikon has no name")
+    expect(site_login("uyeradio", browser).code and site_login("uyeradio").password(first, PASSWORD).code,
+           "uyeradio: the next logins do not ask again")
+
+    browser = site_login("uyeradio").password(second, PASSWORD)
+    for name in ("Radio_One-1", "radio_one-1", "RADIO_ONE-1"):
+        choose_name(browser, name)
+        expect(browser.code is None and TAKEN in browser.text, f"uyeradio: {name} is taken")
+    expect(choose_name(browser, "radio-two").code, "uyeradio: another name is accepted")
+
+    # Keycloak offers this page to everybody who adds kc_action to the address.
+    again = lambda: site_login("uyeradio", kc_action="UPDATE_PROFILE").password(first, PASSWORD)
+    browser = again()
+    expect(asks_for_name(browser) and choose_name(browser, "Radio_One-1").code, "uyeradio: the own name can be saved again")
+    for name in ("Radio_One-2", "radio_one-1"):
+        browser = choose_name(again(), name)
+        expect(browser.code is None and PERMANENT in browser.text, f"uyeradio: a name cannot be changed to {name}")
+
+    # The other clients and the account pages neither show the name nor lose it.
+    browser = site_login("lexikon", kc_action="UPDATE_PROFILE").password(first, PASSWORD)
+    expect(not asks_for_name(browser) and "Radio_One-1" not in browser.text, "uyeradio: the profile page of Lexikon does not have the name")
+    expect(browser.submit("kc-update-profile-form").code, "uyeradio: and can be sent")
+    browser = account_login("uye").password(first, PASSWORD)
+    status, answer = token_request("uye", {"grant_type": "authorization_code", "code": browser.code, "client_id": "account-console",
+                                           "redirect_uri": browser.redirect_uri, "code_verifier": browser.verifier}, PUBLIC)
+    headers = {"Authorization": "Bearer " + answer["access_token"], "Accept": "application/json", "Content-Type": "application/json"}
+    status, _, text = http_request("GET", f"{PUBLIC}/realms/uye/account/?userProfileMetadata=true", headers)
+    expect(status == 200 and first in text and RADIO_NAME not in text, "uyeradio: the account pages do not have the name")
+    body = {**json.loads(text), "attributes": {RADIO_NAME: ["Stolen"]}}
+    status, _, _ = http_request("POST", f"{PUBLIC}/realms/uye/account/", headers, json.dumps(body))
+    status_2, _, _ = http_request("POST", f"{PUBLIC}/realms/uye/account/", headers, json.dumps({**body, "attributes": {}}))
+    expect(attribute(first)[RADIO_NAME] == ["Radio_One-1"], f"uyeradio: nor can they change or remove it ({status}, {status_2})")
+
+    # An administrator can, for example after two people took one name in the same moment.
+    user = config("GET", f"uye/users/{users[second]}")
+    config("PUT", f"uye/users/{users[second]}", {**user, "attributes": {RADIO_NAME: ["RADIO_one-1"]}}, expect=(400, 409))
+    config("PUT", f"uye/users/{users[second]}", {**user, "attributes": {}})
+    browser = site_login("uyeradio").password(second, PASSWORD)
+    expect(asks_for_name(browser) and choose_name(browser, "Radio-2").code,
+           "uyeradio: an administrator cannot set a taken name; after the name is removed, the next login asks for one")
+
+    browser = site_login("uyeradio", code_challenge=None, code_challenge_method=None)
+    expect("kc-form-login" not in browser.forms and "error=invalid_request" in browser.url, "uyeradio: login without PKCE is refused")
+    for redirect in ("https://radio.uye.rocks/", SITES["uyeradio"] + "/x", SITES["uyeradio"].replace("https", "http"), LEXIKON_REDIRECT):
+        browser = Browser().authorize("uye", "uyeradio", redirect)
+        expect(browser.status == 400 and not browser.forms, f"uyeradio: redirect to {redirect} is refused")
+    for grant in ({"grant_type": "client_credentials"}, {"grant_type": "password", "username": first, "password": PASSWORD}):
+        status, answer = token_request("uye", {**grant, "client_id": "uyeradio", "client_secret": os.environ["UYERADIO_CLIENT_SECRET"]})
+        expect(status in (400, 401) and "access_token" not in answer, f"uyeradio: no token for {grant['grant_type']}")
 
 
 def levels():
@@ -1245,6 +1353,33 @@ def registration_open():
     change_password(browser.open(link(name, 1)), PASSWORD)
     expect(level(browser, "uyepress") == "1", "register: from the login page of uyepress it gives level 1, never 2")
     expect("kc-form-login" in site_login("uyepress", browser).forms, "register: the next login to uyepress starts over")
+
+    # /auth/register of uye-gate.
+    name = "radio-newcomer@example.com"
+    register_at = lambda client: site_login(client, prompt="create")
+    fields = lambda page: set(re.findall(r'<input[^>]*\bname="([^"]+)"', page.text)) - {"credentialId"}
+    for client in ("lexikon", "uyepress"):
+        page = register_at(client)
+        expect("kc-register-form" in page.forms and fields(page) == {"email", "termsAccepted"}, f"register: {client} does not ask for the name")
+    page = register_at("uyeradio")
+    expect(fields(page) == {"email", "termsAccepted", RADIO_NAME}, "register: uyeradio asks for the name too")
+    send = lambda radio: register_at("uyeradio").submit("kc-register-form", **{
+        "email": name, "termsAccepted": "on", RADIO_NAME: radio, **turnstile("register")})
+    for radio, message in (("RADIO_ONE-1", TAKEN), ("x", RULES), ("", "kc-register-form")):
+        expect(message in send(radio).text and not config.user_id("uye", name), f"register: the name '{radio}' creates no account")
+    browser = send("Newcomer")
+    change_password(browser.open(link(name, 1)), PASSWORD)
+    access = claims(redeem(browser, "uyeradio")["access_token"])
+    expect((access["aud"], access["sub"], access[RADIO_NAME]) == ("uyeradio-api", config.user_id("uye", name), "Newcomer"),
+           "register: a free name goes into the first token")
+    register("radio-hidden@example.com", **{RADIO_NAME: "Hidden"})
+    expect(RADIO_NAME not in attribute("radio-hidden@example.com"), "register: elsewhere a name sent by hand is ignored")
+    name = "radio-google@example.com"
+    browser = google_login(name, site_login("uyeradio"))
+    browser.submit(None, accept="Yes")
+    expect(not asks_for_name(browser), "google: the address is checked first")
+    choose_name(browser.open(link(name, 1)), "Googler")
+    expect(browser.code and attribute(name)[RADIO_NAME] == ["Googler"], "google: a new account is asked for the name as well")
 
     name = "googler@example.com"
     browser = google_login(name)
