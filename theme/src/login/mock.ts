@@ -3,6 +3,16 @@
 import { createGetKcContextMock } from 'keycloakify/login/KcContext';
 import { kcEnvDefaults, themeNames } from '../kc.gen';
 import type { KcContext, KcContextExtensionPerPage } from './KcContext';
+import { RADIO_NAME } from './ui/forms';
+
+const NAME = {
+  name: RADIO_NAME,
+  required: true,
+  readOnly: false,
+  validators: {},
+  annotations: {},
+  html5DataAnnotations: {},
+};
 
 export function pickMock(search: string): KcContext {
   const query = new URLSearchParams(search);
@@ -29,7 +39,11 @@ export function pickMock(search: string): KcContext {
           ],
         },
       },
-      'register.ftl': { passwordPolicies: { length: 12 }, termsAcceptanceRequired: true },
+      'register.ftl': {
+        passwordPolicies: { length: 12 },
+        termsAcceptanceRequired: true,
+        ...(themeName === 'uyeradio' && { profile: { attributesByName: { [RADIO_NAME]: NAME } } }),
+      },
       'login-otp.ftl': {
         auth: {
           showUsername: true,
@@ -43,7 +57,7 @@ export function pickMock(search: string): KcContext {
   document.body.className = themeName;
   const page = query.get('page') ?? 'login.ftl';
   const failed = query.has('error');
-  return getKcContextMock({
+  const context = getKcContextMock({
     pageId: page as KcContext['pageId'],
     overrides: failed
       ? {
@@ -55,4 +69,7 @@ export function pickMock(search: string): KcContext {
         }
       : {},
   });
+  if (themeName === 'uyeradio' && context.pageId === 'login-update-profile.ftl')
+    context.profile.attributesByName = { [RADIO_NAME]: NAME };
+  return context;
 }

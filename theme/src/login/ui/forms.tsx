@@ -92,6 +92,35 @@ export function Consent() {
   );
 }
 
+type Attribute = Extract<
+  KcContext,
+  { pageId: 'register.ftl' }
+>['profile']['attributesByName'][string];
+
+/** The attribute of the profile that a client with the scope `uyeradio` asks for. */
+export const RADIO_NAME = 'uyeradio_username';
+
+/** The name in uyeradio; the rules are in docker/config/realms/uye.yaml. */
+export function RadioNameField({ attribute }: { attribute: Attribute }) {
+  const { kcContext, t } = usePage();
+  // Before anything was sent Keycloak already reports the missing name as an error.
+  const error = attribute.value && kcContext.messagesPerField.getFirstError(RADIO_NAME);
+  return (
+    <Field
+      id={RADIO_NAME}
+      label={t('uyeradioUsername')}
+      autoComplete="nickname"
+      hint={t('uyeradioUsernameHint')}
+      defaultValue={attribute.value}
+      error={error || undefined}
+      minLength={2}
+      maxLength={32}
+      autoFocus
+      required
+    />
+  );
+}
+
 /** The place for Cloudflare Turnstile. The script comes from the provider that checks the answer. */
 export function Turnstile({ page }: { page: WithTurnstile }) {
   const { theme } = usePage();
@@ -101,7 +130,7 @@ export function Turnstile({ page }: { page: WithTurnstile }) {
       className="cf-turnstile turnstile"
       data-sitekey={page.turnstileSiteKey}
       data-action={page.turnstileAction}
-      data-theme={theme === 'uye' ? 'dark' : 'auto'}
+      data-theme={theme === 'uye' || theme === 'uyeradio' ? 'dark' : 'auto'}
       data-language="en"
     />
   );

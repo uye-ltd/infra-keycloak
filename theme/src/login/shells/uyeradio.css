@@ -1,0 +1,239 @@
+/* uyeradio. The pages SIGN_IN and SIGN UP of the first UYEBAR RADIO: a black screen, everything in the
+   middle, wheat fields, a grey key with a stacked edge, errors in brackets. The sizes are what its
+   stylesheets (its own, Bootstrap 4.3.1, w3.css) gave together: 1rem was 15px at every width.
+   Its font is Silom, which only macOS has and which nobody may pass on; elsewhere Chakra Petch. */
+@font-face {
+  font-family: 'Uyeradio';
+  font-weight: 400;
+  font-display: swap;
+  src:
+    local('Silom'),
+    url('@fontsource/chakra-petch/files/chakra-petch-latin-700-normal.woff2') format('woff2');
+}
+
+.t-uyeradio {
+  --width: min(100%, max(25vw, 350px));
+  color-scheme: dark;
+  background: #000;
+  color: wheat;
+  font:
+    400 15px/1.5 'Uyeradio',
+    sans-serif;
+  text-align: center;
+}
+.r-page {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px 16px;
+}
+.t-uyeradio :is(h1, h2, b, strong) {
+  font-weight: 400;
+}
+.t-uyeradio h1 {
+  max-width: 100%;
+  margin: 10px 0 3vh;
+  font-size: clamp(40px, 11.5vw, 75px);
+  line-height: 1.5;
+  overflow-wrap: break-word;
+}
+/* Longer titles than the two of the original. */
+.t-uyeradio:not([data-kind='login'], [data-kind='register']) h1 {
+  font-size: clamp(32px, 9vw, 60px);
+  line-height: 1.2;
+}
+.t-uyeradio a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
+.t-uyeradio a:hover {
+  color: goldenrod;
+}
+.t-uyeradio a:active {
+  color: red;
+}
+.t-uyeradio :focus-visible {
+  outline: 2px solid goldenrod;
+  outline-offset: 3px;
+}
+.t-uyeradio form {
+  display: grid;
+  gap: 7px;
+  width: var(--width);
+}
+.t-uyeradio .field {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.t-uyeradio .field label {
+  font-size: 23.4375px;
+}
+.t-uyeradio[data-kind='login'] .field label {
+  text-transform: lowercase;
+}
+.t-uyeradio .in {
+  width: 100%;
+  min-width: 0;
+  height: 41px;
+  padding: 1px 2px;
+  border: 2px inset #767676;
+  background: wheat;
+  color: #000;
+  font-size: 23.4375px;
+}
+.t-uyeradio .in[aria-invalid='true'] {
+  border: 2px solid red;
+}
+.t-uyeradio .pw .in {
+  padding-right: 44px;
+}
+.t-uyeradio .eye {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 41px;
+  height: 41px;
+  border: 0;
+  background: none;
+  color: #000;
+}
+.t-uyeradio .eye:focus-visible {
+  outline-color: #000;
+  outline-offset: -5px;
+}
+.t-uyeradio .err {
+  color: red;
+}
+.t-uyeradio .err::before {
+  content: '[';
+}
+.t-uyeradio .err::after {
+  content: ']';
+}
+.t-uyeradio .row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 16px;
+  min-height: calc(5vh - 14px);
+}
+.t-uyeradio .check {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  cursor: pointer;
+  text-align: left;
+}
+.t-uyeradio .check input {
+  appearance: none;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  border: 2px inset #767676;
+  background: wheat;
+  cursor: pointer;
+}
+.t-uyeradio .check input:checked {
+  background: wheat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.5 8.5l3.5 3.5L13.5 4' fill='none' stroke='%23000' stroke-width='3'/%3E%3C/svg%3E");
+}
+.t-uyeradio .link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+}
+.t-uyeradio .turnstile {
+  margin: 7px auto 0;
+}
+.t-uyeradio .btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 1px solid grey;
+  background: #000;
+  color: wheat;
+  line-height: 1.3;
+}
+.t-uyeradio .btn:hover {
+  border-color: goldenrod;
+  color: goldenrod;
+}
+.t-uyeradio .btn:active {
+  color: red;
+}
+/* 24px instead of 23.4: wheat on grey is readable only from that size on (WCAG, large text). */
+.t-uyeradio .btn.p {
+  padding: 2vh 1.8vh;
+  border: 0;
+  background: grey;
+  font-size: 24px;
+  line-height: 1;
+  text-shadow:
+    0.11vh 0.11vh 0.11vh dimgray,
+    0.22vh 0.22vh 0.11vh #000;
+  box-shadow:
+    0.11vh 0.11vh 0.11vh dimgray,
+    0.22vh 0.22vh 0.11vh dimgray,
+    0.33vh 0.33vh 0.11vh dimgray,
+    0.44vh 0.44vh 0.11vh #000;
+}
+.t-uyeradio .field + .btn.p {
+  margin-top: calc(5vh - 7px);
+}
+.t-uyeradio .btn.p:hover {
+  background: dimgray;
+  color: goldenrod;
+}
+.t-uyeradio .btn.p:active {
+  background: dimgray;
+  color: red;
+  box-shadow: none;
+  transform: translate(0.44vh, 0.44vh);
+}
+.r-lead,
+.r-who,
+.t-uyeradio .status {
+  max-width: max(25vw, 420px);
+  margin-bottom: 14px;
+  overflow-wrap: anywhere;
+}
+.t-uyeradio .status {
+  color: goldenrod;
+}
+.t-uyeradio .status.error {
+  color: red;
+}
+.t-uyeradio .status::before {
+  content: '[';
+}
+.t-uyeradio .status::after {
+  content: ']';
+}
+.r-alt {
+  display: grid;
+  gap: 10px;
+  width: var(--width);
+  margin-top: 14px;
+}
+.r-alt form {
+  width: 100%;
+}
+.r-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 0.35em;
+  margin-top: 7px;
+}

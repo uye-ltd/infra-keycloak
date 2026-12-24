@@ -9,8 +9,14 @@ const SHELLS: Record<ThemeName, ComponentType<{ view: FullView }>> = {
   uye: lazy(() => import('./shells/Uye')),
   lexikon: lazy(() => import('./shells/Lexikon')),
   uyepress: lazy(() => import('./shells/Uyepress')),
+  uyeradio: lazy(() => import('./shells/Uyeradio')),
 };
-const SITES: Record<ThemeName, string> = { uye: 'UYE', lexikon: 'Lexikon', uyepress: 'uyepress' };
+const SITES: Record<ThemeName, string> = {
+  uye: 'UYE',
+  lexikon: 'Lexikon',
+  uyepress: 'uyepress',
+  uyeradio: 'UYEBAR RADIO',
+};
 
 /** Adds what Keycloak may put on any page: messages, the current user, the way to other methods. */
 export function Screen({ view }: { view: View }) {

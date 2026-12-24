@@ -20,12 +20,14 @@ import Register from './pages/Register';
 import { ChooseMethod, LoginOtp, Passkey, RecoveryCode } from './pages/SecondStep';
 import {
   AddPasskey,
+  ChooseName,
   ConfirmProfile,
   ConnectApp,
   PasskeyFailed,
   RemoveMethod,
   SaveRecoveryCodes,
 } from './pages/Setup';
+import { RADIO_NAME } from './ui/forms';
 
 const UserProfileFormFields = lazy(() => import('keycloakify/login/UserProfileFormFields'));
 
@@ -41,12 +43,14 @@ export default function KcPage({ kcContext }: { kcContext: KcContext }) {
 }
 
 function Page({ kcContext, i18n }: { kcContext: KcContext; i18n: I18n }) {
-  // Keycloakify would ask for a name when the profile has nothing to fill in, as in the realm uye.
-  if (
-    kcContext.pageId === 'login-update-profile.ftl' &&
-    !Object.keys(kcContext.profile.attributesByName).length
-  )
-    return <ConfirmProfile kcContext={kcContext} />;
+  if (kcContext.pageId === 'login-update-profile.ftl') {
+    // Keycloakify would ask for a name when the profile has nothing to fill in, as in the realm uye.
+    const attributes = Object.values(kcContext.profile.attributesByName);
+    if (!attributes.length) return <ConfirmProfile kcContext={kcContext} />;
+    const [first] = attributes;
+    if (attributes.length === 1 && first?.name === RADIO_NAME)
+      return <ChooseName kcContext={kcContext} attribute={first} />;
+  }
 
   switch (kcContext.pageId) {
     case 'login.ftl':

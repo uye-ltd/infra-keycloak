@@ -1,11 +1,11 @@
 /* Adding and removing ways to sign in: asked for at sign-in, or opened from the account pages. */
-import { useState } from 'react';
+import { type ComponentProps, useState } from 'react';
 import { useScript } from 'keycloakify/login/pages/WebauthnRegister.useScript';
 import type { PageContext } from '../KcContext';
 import { usePage } from '../page';
 import { Screen } from '../Screen';
 import { Button, Check, Field, Hidden, Link, PostForm } from '../ui/controls';
-import { CancelAction, SignOutOthers } from '../ui/forms';
+import { CancelAction, RadioNameField, SignOutOthers } from '../ui/forms';
 
 export function ConnectApp({ kcContext }: { kcContext: PageContext<'login-config-totp.ftl'> }) {
   const { t } = usePage();
@@ -239,6 +239,35 @@ export function ConfirmProfile({
         form: {
           id: 'kc-update-profile-form',
           action: kcContext.url.loginAction,
+          submit: t('continue'),
+          cancel: kcContext.isAppInitiatedAction && <CancelAction />,
+        },
+      }}
+    />
+  );
+}
+
+/** An account that comes to uyeradio for the first time and has no name there yet. */
+export function ChooseName({
+  kcContext,
+  attribute,
+}: {
+  kcContext: PageContext<'login-update-profile.ftl'>;
+  attribute: ComponentProps<typeof RadioNameField>['attribute'];
+}) {
+  const { t } = usePage();
+  return (
+    <Screen
+      view={{
+        kind: 'info',
+        title: t('chooseNameTitle'),
+        lead: t('chooseNameLead'),
+        tab: t('chooseNameTitle'),
+        messages: 'none',
+        form: {
+          id: 'kc-update-profile-form',
+          action: kcContext.url.loginAction,
+          fields: <RadioNameField attribute={attribute} />,
           submit: t('continue'),
           cancel: kcContext.isAppInitiatedAction && <CancelAction />,
         },
