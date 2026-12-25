@@ -21,6 +21,7 @@ const EXCLUSIONS = `
 </#if>`;
 
 const FONTS = 'node_modules/@fontsource-variable';
+const STATIC_FONTS = 'node_modules/@fontsource';
 const LATIN = 'ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2';
 
 /** Runs after Keycloakify has written the themes and before it packs them; `project` is this directory. */
@@ -33,8 +34,12 @@ async function finish(project: string, themes: string) {
       await rm(join(login, 'resources', unused), { recursive: true, force: true });
     for (const file of await readdir(join(login, 'messages')))
       if (file !== 'messages_en.properties') await rm(join(login, 'messages', file));
-    for (const font of await readdir(fonts))
-      await cp(join(fonts, font, 'LICENSE'), join(login, 'resources', 'licenses', `${font}.txt`));
+    for (const packages of [fonts, join(project, STATIC_FONTS)])
+      for (const font of await readdir(packages))
+        await cp(
+          join(packages, font, 'LICENSE'),
+          join(login, 'resources', 'licenses', `${font}.txt`),
+        );
   }
   // The account pages and the mails are plain files, used as they are.
   await cp(join(project, 'static'), themes, { recursive: true });
@@ -47,7 +52,7 @@ export default defineConfig({
   plugins: [
     react(),
     keycloakify({
-      themeName: ['uye', 'lexikon', 'uyepress'],
+      themeName: ['uye', 'lexikon', 'uyepress', 'uyeradio'],
       accountThemeImplementation: 'none',
       keycloakVersionTargets: { '22-to-25': false, 'all-other-versions': 'uye-theme.jar' },
       kcContextExclusionsFtl: EXCLUSIONS,

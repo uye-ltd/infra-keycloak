@@ -11,6 +11,7 @@ const SCHEMES: Record<Theme, ('light' | 'dark')[]> = {
   uye: ['dark'],
   lexikon: ['light', 'dark'],
   uyepress: ['light', 'dark'],
+  uyeradio: ['dark'],
 };
 /** Set to keep a picture of every page that was looked at. */
 const SHOTS = process.env['TEST_SHOTS'];
@@ -36,7 +37,7 @@ export class Visitor {
       (url) => url.origin !== KEYCLOAK,
       async (route) => {
         const { origin } = new URL(route.request().url());
-        const asked = /\/(registrations?|reset-credentials)\b/.test(page.url());
+        const asked = /\/(registrations?|reset-credentials)\b|[?&]prompt=create\b/.test(page.url());
         if (origin === CLOUDFLARE && asked) return cloudflare(route, visitor.human);
         visitor.problems.push(`request to ${route.request().url()}`);
         await route.abort();

@@ -24,6 +24,8 @@ const WORDS = {
     passkey: 'Sign in with a passkey',
     google: 'Sign in with Google',
     back: 'Back to sign-in',
+    signUp: 'Sign up',
+    create: 'Create account',
   },
   lexikon: {
     title: 'Log in',
@@ -31,6 +33,8 @@ const WORDS = {
     passkey: 'Log in with a passkey',
     google: 'Continue with Google',
     back: 'Back to log-in',
+    signUp: 'Sign up',
+    create: 'Create account',
   },
   uyepress: {
     title: 'Admin sign-in',
@@ -38,6 +42,17 @@ const WORDS = {
     passkey: 'Sign in with a passkey',
     google: '',
     back: 'Back to sign-in',
+    signUp: 'Sign up',
+    create: 'Create account',
+  },
+  uyeradio: {
+    title: 'SIGN_IN',
+    button: 'sign_in',
+    passkey: 'Sign in with a passkey',
+    google: 'Sign in with Google',
+    back: 'Back to sign-in',
+    signUp: 'SIGN UP',
+    create: 'Register',
   },
 } satisfies Record<Theme, Record<string, string>>;
 
@@ -56,6 +71,7 @@ const MAILS = {
     google: ['Connect Google to Lexikon', 'Connect'],
   },
   uyepress: UYE_MAILS,
+  uyeradio: UYE_MAILS,
 } as const;
 
 /** A device with a passkey: always present, always verifies its user. */
@@ -142,7 +158,7 @@ for (const theme of THEMES) {
         await visitor.signIn('uye');
         await visitor.follow('Sign up');
       }
-      await visitor.see('Sign up', 'register');
+      await visitor.see(words.signUp, 'register');
       await expect(page.locator('form input:visible')).toHaveCount(2);
       await turnstile(page, 'register');
       visitor.human = false;
@@ -150,14 +166,14 @@ for (const theme of THEMES) {
       await visitor.fill('Email', email);
       await page.getByLabel('I agree to the privacy policy').check();
       visitor.human = true;
-      await visitor.press('Create account');
+      await visitor.press(words.create);
       await expect(page.getByText(ROBOT)).toBeVisible();
-      await visitor.see('Sign up', 'register-robot');
+      await visitor.see(words.signUp, 'register-robot');
       await turnstile(page, 'register');
 
       await visitor.fill('Email', email);
       await page.getByLabel('I agree to the privacy policy').check();
-      await visitor.press('Create account');
+      await visitor.press(words.create);
       await visitor.see('Check your mail', 'mail-sent');
       await expect(page.getByText(email)).toBeVisible();
 
@@ -453,7 +469,7 @@ for (const theme of THEMES) {
       await visitor.page.waitForURL(/error=access_denied/);
       await visitor.signIn('uye');
       await visitor.follow(words.google);
-      await visitor.press('Create account');
+      await visitor.press(words.create);
       await visitor.see('Check your mail', 'google-mail');
       await page.goto((await mail(email)).link);
       await visitor.signedIn();
@@ -505,6 +521,53 @@ for (const theme of THEMES) {
     });
   });
 }
+
+test('uyeradio asks for a name, on its registration page and at the first login', async ({
+  context,
+  browser,
+}) => {
+  const visitor = await Visitor.arrive(context, 'uyeradio');
+  const { page } = visitor;
+  const [name, email] = [address('radio').slice(0, 14), address('radio')];
+  await page.goto(authorize('uye', 'named-uyeradio', { prompt: 'create' }));
+  await visitor.see('SIGN UP', 'register-name');
+  await expect(page.locator('form input:visible')).toHaveCount(3);
+  await turnstile(page, 'register');
+  await visitor.fill('Username', '-name');
+  await visitor.fill('Email', email);
+  await page.getByLabel('I agree to the privacy policy').check();
+  await visitor.press('Register');
+  await expect(page.getByText('Use 2 to 32 letters, digits, _ or -')).toBeVisible();
+  await visitor.see('SIGN UP', 'register-name-wrong');
+  await visitor.fill('Username', name);
+  await page.getByLabel('I agree to the privacy policy').check();
+  await visitor.press('Register');
+  await visitor.see('Check your mail', 'register-name-mail');
+  await page.goto((await mail(email)).link);
+  await visitor.fill('New password', PASSWORD);
+  await visitor.press('Save password');
+  await visitor.signedIn();
+
+  const guest = await browser.newContext({ reducedMotion: 'reduce' });
+  const other = await Visitor.arrive(guest, 'uyeradio');
+  const second = address('radio-guest');
+  await createUser('uye', second, PASSWORD);
+  await other.signIn('uye', 'named-uyeradio');
+  await other.fill('Email', second);
+  await other.fill('Password', PASSWORD);
+  await other.press('sign_in');
+  await other.see('Choose a username', 'name');
+  await expect(other.page.locator('input:visible')).toHaveCount(1);
+  await expect(other.page.getByRole('alert')).toHaveCount(0);
+  await other.fill('Username', name.toUpperCase());
+  await other.press('Continue');
+  await expect(other.page.getByText('This name is taken.')).toBeVisible();
+  await other.see('Choose a username', 'name-taken');
+  await other.fill('Username', `${name}-2`);
+  await other.press('Continue');
+  await other.signedIn();
+  await guest.close();
+});
 
 /** Turnstile is on the page, with our key and the name that Keycloak expects, and it was drawn. */
 async function turnstile(page: Page, action: string) {

@@ -181,6 +181,9 @@ importers:
       '@fontsource-variable/newsreader':
         specifier: ^5.3.0
         version: 5.3.1
+      '@fontsource/chakra-petch':
+        specifier: ^5.3.1
+        version: 5.3.1
       keycloakify:
         specifier: 11.16.7
         version: 11.16.7
@@ -365,6 +368,9 @@ packages:
 
   '@fontsource-variable/newsreader@5.3.1':
     resolution: {integrity: sha512-4Q0C5ZKVhL2s6H89ZGsbqdSkA7mc4mcbjw1281TLggSU5ukNrCmF4Ut+4FQmirV/uXzqJ8bw68oe6xRs+tDf3A==}
+
+  '@fontsource/chakra-petch@5.3.1':
+    resolution: {integrity: sha512-iaiiswPq+z+jp4eNJBheTqhEnU3ykOHTqHBVYqk/g1qOJBfWAFdzTR7d1iFGmL38ZEFdNIPw7PbYkADYdwb7UA==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -1333,6 +1339,8 @@ snapshots:
   '@fontsource-variable/jetbrains-mono@5.3.1': {}
 
   '@fontsource-variable/newsreader@5.3.1': {}
+
+  '@fontsource/chakra-petch@5.3.1': {}
 
   '@humanfs/core@0.19.2':
     dependencies:

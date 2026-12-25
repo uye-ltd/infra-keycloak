@@ -1,6 +1,6 @@
 import type { ComponentProps, ReactNode } from 'react';
 
-/** What a page consists of. The three shells arrange the same parts, each in its own way. */
+/** What a page consists of. The shells arrange the same parts, each in its own way. */
 export interface View {
   /** Picks the flashcard in Lexikon and small layout differences. */
   kind: 'login' | 'register' | 'otp' | 'reset' | 'info';

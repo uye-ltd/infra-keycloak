@@ -34,7 +34,7 @@ export default function Login({ kcContext }: { kcContext: PageContext<'login.ftl
           id={`social-${provider.alias}`}
           className="g"
           href={provider.loginUrl}
-          icon={<GoogleIcon sepia={theme === 'uye'} />}
+          icon={<GoogleIcon sepia={theme === 'uye' || theme === 'uyeradio'} />}
         >
           {t('withGoogle')}
         </ButtonLink>

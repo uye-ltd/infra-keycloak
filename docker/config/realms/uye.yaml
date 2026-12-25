@@ -77,7 +77,8 @@ loginTheme: $(env:LOGIN_THEME:-uye)
 emailTheme: uye
 accountTheme: uye
 
-# Only the email. Without firstName and lastName in the profile Keycloak never asks for a name.
+# The email, and for uyeradio a name. Without firstName and lastName in the profile Keycloak never asks
+# for them.
 userProfile:
   attributes:
     - name: username
@@ -96,6 +97,21 @@ userProfile:
       validations:
         email: {}
         length: {max: 255}
+    # Only a login or a registration of a client with the scope `uyeradio` sees this attribute, and there
+    # it is required. Keycloak compares the scope with the `name` of the client too. Administrators always
+    # see it.
+    - name: uyeradio_username
+      displayName: ${uyeradioUsername}
+      multivalued: false
+      selector: {scopes: [uyeradio]}
+      required: {scopes: [uyeradio]}
+      permissions: {view: [admin, user], edit: [admin, user]}
+      validations:
+        pattern:
+          pattern: "^[A-Za-z0-9][A-Za-z0-9_-]{1,31}$"
+          error-message: uyeradioUsernameInvalid
+        # From providers/turnstile: unique ignoring case, and permanent once it is set.
+        uye-unique-name: {}
   groups:
     - name: user-metadata
       displayHeader: User metadata
@@ -586,6 +602,27 @@ identityProviders:
       # FORCE would take over a changed address and the verified state; see editUsernameAllowed.
       syncMode: IMPORT
 
+clientScopes:
+  # Belongs to the client uyeradio alone: it shows and requires the name in userProfile above.
+  - name: uyeradio
+    description: The name in uyeradio
+    protocol: openid-connect
+    attributes:
+      include.in.token.scope: "false"
+      display.on.consent.screen: "false"
+    protocolMappers:
+      - name: uyeradio-username
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-attribute-mapper
+        config:
+          user.attribute: uyeradio_username
+          claim.name: uyeradio_username
+          jsonType.label: String
+          id.token.claim: "false"
+          access.token.claim: "true"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
+
 clients:
   # uye-gate logs users in for Lexikon and passes the access token on to its backend.
   - clientId: lexikon
@@ -689,6 +726,42 @@ clients:
           id.token.claim: "false"
           access.token.claim: "true"
           userinfo.token.claim: "false"
+          introspection.token.claim: "true"
+  # The radio, also behind uye-gate, open to every account of the realm: no role and no second factor.
+  # Disabled until the job has its secret.
+  - clientId: uyeradio
+    name: uyeradio
+    enabled: $(env:UYERADIO_ENABLED:-false)
+    protocol: openid-connect
+    publicClient: false
+    clientAuthenticatorType: client-secret
+    secret: $(env:UYERADIO_CLIENT_SECRET:-unset)
+    standardFlowEnabled: true
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    fullScopeAllowed: false
+    rootUrl: https://radio.uye.rocks
+    baseUrl: /
+    redirectUris: [https://radio.uye.rocks/auth/callback]
+    webOrigins: []
+    frontchannelLogout: false
+    attributes:
+      login_theme: $(env:LOGIN_THEME:-uyeradio)
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: https://radio.uye.rocks/
+      backchannel.logout.url: http://uye-gate:8000/internal/backchannel-logout
+      backchannel.logout.session.required: "true"
+    defaultClientScopes: [basic, acr, email, uyeradio]
+    optionalClientScopes: []
+    protocolMappers:
+      - name: uyeradio-api-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        config:
+          included.custom.audience: uyeradio-api
+          id.token.claim: "false"
+          access.token.claim: "true"
           introspection.token.claim: "true"
   - clientId: admin-cli
     directAccessGrantsEnabled: false

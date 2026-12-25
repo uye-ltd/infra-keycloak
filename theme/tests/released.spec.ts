@@ -5,6 +5,7 @@ import { authorize, SIZES, Visitor } from './visitor.ts';
 
 const LEXIKON = { redirect_uri: 'https://lexikon.uye.rocks/auth/callback' };
 const UYEPRESS = { redirect_uri: 'https://press.uye.rocks/auth/callback', acr_values: '2' };
+const UYERADIO = { redirect_uri: 'https://radio.uye.rocks/auth/callback' };
 const GRAFANA = { redirect_uri: 'https://grafana.uye.rocks/login/generic_oauth' };
 // The markup of the account pages is Keycloak's; only the colours are ours.
 const COLOURS = ['color-contrast'];
@@ -72,6 +73,36 @@ test('uyepress refuses an account without a second factor and says why', async (
     'href',
     'https://press.uye.rocks/',
   );
+});
+
+test('uyeradio asks an existing account for a name, and Lexikon does not', async ({ context }) => {
+  const visitor = await Visitor.arrive(context, 'uyeradio');
+  const { page } = visitor;
+  const email = address('radio');
+  await createUser('uye', email, PASSWORD);
+  const leaves = (site: string) =>
+    page.waitForRequest((request) => request.url().startsWith(`${site}?`));
+
+  await visitor.signIn('uye', 'lexikon', LEXIKON);
+  await visitor.fill('Email', email);
+  await visitor.fill('Password', PASSWORD);
+  const lexikon = leaves(LEXIKON.redirect_uri);
+  await visitor.press('Log in');
+  await lexikon;
+  await page.waitForURL(/^chrome-error:/);
+
+  await visitor.signIn('uye', 'uyeradio', UYERADIO);
+  await visitor.see('Choose a username', 'released-name');
+  await visitor.fill('Username', email.slice(0, 14));
+  const radio = leaves(UYERADIO.redirect_uri);
+  await visitor.press('Continue');
+  expect(new URL((await radio).url()).searchParams.has('code')).toBe(true);
+  await page.waitForURL(/^chrome-error:/);
+
+  await context.clearCookies();
+  await visitor.signIn('uye', 'uyeradio', UYERADIO);
+  await visitor.see('SIGN_IN', 'released-login');
+  await expect(page.getByText('No account yet?')).toHaveCount(0);
 });
 
 test('uye-internal uses the theme uye and asks for a username', async ({ context }) => {

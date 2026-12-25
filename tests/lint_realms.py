@@ -115,6 +115,16 @@ for client in realms["uye"]["clients"]:
     if client["clientId"] == "uyepress" and client["attributes"].get("minimum.acr.value") != "2":
         fail("uye: uyepress needs level 2")
 
+# The name of uyeradio belongs to its scope, and the scope to its client: nobody else sees or needs it.
+for attribute in realms["uye"]["userProfile"]["attributes"]:
+    if attribute["name"] == "uyeradio_username" and (
+            attribute.get("selector"), attribute.get("required"), attribute["validations"].get("uye-unique-name")) != (
+            {"scopes": ["uyeradio"]}, {"scopes": ["uyeradio"]}, {}):
+        fail("uye: uyeradio_username must be unique and belong to the scope uyeradio")
+if [client["clientId"] for client in realms["uye"]["clients"]
+        if "uyeradio" in client.get("defaultClientScopes", []) + client.get("optionalClientScopes", [])] != ["uyeradio"]:
+    fail("uye: only the client uyeradio may have the scope uyeradio")
+
 if "smtpServer" in realms["master"] or realms["master"]["resetPasswordAllowed"] or realms["master"]["verifyEmail"]:
     fail("master must not depend on mail")
 

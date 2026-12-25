@@ -9,9 +9,14 @@ export const { useI18n } = i18nBuilder
   .withCustomTranslations({
     en: {
       /* Sign-in */
-      signInTitle: { uye: 'Sign in', lexikon: 'Log in', uyepress: 'Admin sign-in' },
-      signInLead: { uye: '', lexikon: 'Review the words you saved.', uyepress: '' },
-      signIn: { uye: 'Sign in', lexikon: 'Log in', uyepress: 'Sign in' },
+      signInTitle: {
+        uye: 'Sign in',
+        lexikon: 'Log in',
+        uyepress: 'Admin sign-in',
+        uyeradio: 'SIGN_IN',
+      },
+      signInLead: { uye: '', lexikon: 'Review the words you saved.', uyepress: '', uyeradio: '' },
+      signIn: { uye: 'Sign in', lexikon: 'Log in', uyepress: 'Sign in', uyeradio: 'sign_in' },
       usernameOrEmailLabel: 'Username or email',
       wrongUsername: 'Wrong username or password',
       show: 'Show',
@@ -24,37 +29,58 @@ export const { useI18n } = i18nBuilder
         uye: 'Sign in with a passkey',
         lexikon: 'Log in with a passkey',
         uyepress: 'Sign in with a passkey',
+        uyeradio: 'Sign in with a passkey',
       },
       passkeyNote: 'A passkey replaces both the password and the code from the app.',
       withGoogle: {
         uye: 'Sign in with Google',
         lexikon: 'Continue with Google',
         uyepress: 'Sign in with Google',
+        uyeradio: 'Sign in with Google',
       },
       withProvider: 'Continue with {0}',
       noAccountYet: 'No account yet?',
       signUp: 'Sign up',
-      signedInAs: { uye: 'Signing in as', lexikon: 'Logging in as', uyepress: 'Signing in as' },
+      signedInAs: {
+        uye: 'Signing in as',
+        lexikon: 'Logging in as',
+        uyepress: 'Signing in as',
+        uyeradio: 'Signing in as',
+      },
       otherAccount: 'Use another account',
       backToSignIn: {
         uye: 'Back to sign-in',
         lexikon: 'Back to log-in',
         uyepress: 'Back to sign-in',
+        uyeradio: 'Back to sign-in',
       },
       cancel: 'Cancel',
 
       /* Registration */
-      signUpTitle: 'Sign up',
+      signUpTitle: { uye: 'Sign up', lexikon: 'Sign up', uyepress: 'Sign up', uyeradio: 'SIGN UP' },
       signUpLead: {
         uye: '',
         lexikon: 'The administrator gives access to Lexikon after you sign up.',
         uyepress: '',
+        uyeradio: '',
       },
       passwordHint: 'At least {0} characters',
       agree: 'I agree to the',
       privacyPolicy: 'privacy policy',
-      createAccount: 'Create account',
+      createAccount: {
+        uye: 'Create account',
+        lexikon: 'Create account',
+        uyepress: 'Create account',
+        uyeradio: 'Register',
+      },
       haveAccount: 'Already have an account?',
+
+      /* The name in uyeradio, on its registration page or after a login. The texts for a wrong or a
+         taken name are in ../../../providers/turnstile. */
+      uyeradioUsername: 'Username',
+      uyeradioUsernameHint: '2 to 32 letters, digits, _ or -. It cannot be changed later.',
+      chooseNameTitle: 'Choose a username',
+      chooseNameLead: 'The members of the radio will know you by it.',
 
       /* Second step */
       codeTitle: 'Second step',
@@ -70,6 +96,7 @@ export const { useI18n } = i18nBuilder
         lexikon: 'A passkey or a recovery code will do.',
         // Its sign-in does not take recovery codes, a password reset does.
         uyepress: 'Another method that you set up will do.',
+        uyeradio: 'A passkey or a recovery code will do.',
       },
       chooseTitle: 'Choose a method',
       chooseTab: 'Methods',

@@ -1,14 +1,22 @@
-/* The realm profile has the email only (docker/config/realms/uye.yaml), so there is no list of other
-   attributes here: one more required attribute would need a field on this page. */
+/* The realm profile has the email and, for uyeradio only, a name (docker/config/realms/uye.yaml), so there
+   is no list of other attributes here: one more required attribute would need a field on this page. */
 import type { PageContext } from '../KcContext';
 import { usePage } from '../page';
 import { Screen } from '../Screen';
 import { Check, Field, Html, Link } from '../ui/controls';
-import { confirmPassword, Consent, NewPasswordField, Turnstile } from '../ui/forms';
+import {
+  confirmPassword,
+  Consent,
+  NewPasswordField,
+  RADIO_NAME,
+  RadioNameField,
+  Turnstile,
+} from '../ui/forms';
 
 export default function Register({ kcContext }: { kcContext: PageContext<'register.ftl'> }) {
   const { t } = usePage();
   const { messagesPerField, passwordPolicies, profile, url } = kcContext;
+  const radioName = profile.attributesByName[RADIO_NAME];
   const passwordError = messagesPerField.existsError('password');
   return (
     <Screen
@@ -26,6 +34,7 @@ export default function Register({ kcContext }: { kcContext: PageContext<'regist
           },
           fields: (
             <>
+              {radioName && <RadioNameField attribute={radioName} />}
               <Field
                 id="email"
                 label={t('email')}
@@ -33,7 +42,7 @@ export default function Register({ kcContext }: { kcContext: PageContext<'regist
                 autoComplete="email"
                 defaultValue={profile.attributesByName['email']?.value}
                 error={messagesPerField.getFirstError('email', 'username') || undefined}
-                autoFocus={!passwordError}
+                autoFocus={!passwordError && !radioName}
                 required
               />
               {kcContext.passwordRequired && (
