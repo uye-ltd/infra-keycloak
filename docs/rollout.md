@@ -544,3 +544,13 @@ Status: not merged. The contract is in the README: "uyeradio".
 - Step 4: revert it. Accounts stay.
 - Step 3: take the variables of the site from the gate, all together, then the secret from the job, which disables the client.
 - Step 1: revert it only after step 3. The names are then outside the user profile, and Keycloak may drop one when an account is saved. Such an account is asked for a name again.
+
+## uyecast: the client
+
+Status: not merged. The contract is in the README: "uyecast".
+
+1. Merge this pull request. Keycloak restarts, logins pause for about a minute. Check: the log of the job says `uyecast: off, no secret`.
+2. infra-ansible: the key `UYECAST_CLIENT_SECRET` for `uye-keycloak-sync` (it refuses unknown keys), the secret, and the variables of the site for uye-gate, with `APP_SITES__UYECAST__ACR_VALUES=2`. Check: `uyecast: on`.
+3. Grant each editor, who needs a passkey or an authenticator app first, the role `editor` of the client `uyecast`.
+
+Way back: take the variables of the site from uye-gate, then the secret from the job, which disables the client.

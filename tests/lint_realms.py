@@ -112,8 +112,8 @@ if second[0] != second[1]:
 if realms["uye"]["browserFlow"] != "browser-levels" or steps["browser-levels-forms"][-1] != (None, "level-2", "CONDITIONAL"):
     fail("uye: level 2 must be the last part of the browser flow")
 for client in realms["uye"]["clients"]:
-    if client["clientId"] == "uyepress" and client["attributes"].get("minimum.acr.value") != "2":
-        fail("uye: uyepress needs level 2")
+    if client["clientId"] in ("uyepress", "uyecast") and client["attributes"].get("minimum.acr.value") != "2":
+        fail(f"uye: {client['clientId']} needs level 2")
 
 # The name of uyeradio belongs to its scope, and the scope to its client: nobody else sees or needs it.
 for attribute in realms["uye"]["userProfile"]["attributes"]:
