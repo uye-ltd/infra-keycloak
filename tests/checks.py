@@ -15,7 +15,7 @@ PASSWORD = "correct-horse-battery"
 GRAFANA_SECRET = os.environ["GRAFANA_CLIENT_SECRET"]
 LEXIKON_REDIRECT = "https://lexikon.uye.rocks/auth/callback"
 SITES = {"lexikon": LEXIKON_REDIRECT, "uyepress": "https://press.uye.rocks/auth/callback",
-         "uyeradio": "https://radio.uye.rocks/auth/callback"}
+         "uyeradio": "https://radio.uye.rocks/auth/callback", "uyecast": "https://cast.uye.rocks/auth/callback"}
 config = Admin("uye-config", os.environ["UYE_CONFIG_CLIENT_SECRET"])
 temporary = Admin(os.environ["KC_BOOTSTRAP_ADMIN_CLIENT_ID"], os.environ["KC_BOOTSTRAP_ADMIN_CLIENT_SECRET"])
 
@@ -100,10 +100,11 @@ def settings():
     expect(not {"loginTheme", "emailTheme", "accountTheme"} & {k for k, v in master.items() if v},
            "master: only standard themes")
     clients = {name: config("GET", f"uye/clients?clientId={name}")[0] for name in SITES}
-    expect({name: client["attributes"]["login_theme"] for name, client in clients.items()}
-           == {name: forms or name for name in SITES}, "uye: Lexikon, uyepress and uyeradio have their own login themes")
+    expect({name: client["attributes"].get("login_theme") for name, client in clients.items()}
+           == {name: None if name == "uyecast" else forms or name for name in SITES},
+           "uye: Lexikon, uyepress and uyeradio have their own login themes, uyecast that of the realm")
     expect({name: "uyeradio" in client["defaultClientScopes"] + client["optionalClientScopes"] for name, client in clients.items()}
-           == {"lexikon": False, "uyepress": False, "uyeradio": True}, "uye: the scope of the name belongs to uyeradio alone")
+           == {"lexikon": False, "uyepress": False, "uyeradio": True, "uyecast": False}, "uye: the scope of the name belongs to uyeradio alone")
     scopes = {kind: {scope["name"] for scope in config("GET", f"uye/{path}")} for kind, path in (
         ("all", "client-scopes"), ("default", "default-default-client-scopes"), ("optional", "default-optional-client-scopes"))}
     expect({"basic", "acr", "email", "profile", "roles", "uyeradio"} <= scopes["all"]
@@ -761,8 +762,8 @@ NO_FACTOR = "This site needs a passkey or an authenticator app."
 
 
 def site_login(client, browser=None, **extra):
-    """The login of uye-gate; for uyepress it asks for level 2."""
-    level = {"acr_values": "2"} if client == "uyepress" else {}
+    """The login of uye-gate; for uyepress and uyecast it asks for level 2."""
+    level = {"acr_values": "2"} if client in ("uyepress", "uyecast") else {}
     return (browser or Browser()).authorize("uye", client, SITES[client], **{**level, **extra})
 
 
@@ -809,8 +810,8 @@ def user_with(name, *factors):
 
 
 def optional_clients_off():
-    """As on a server that has no secret for uyepress and uyeradio yet."""
-    for name in ("uyepress", "uyeradio"):
+    """As on a server that has no secret for uyepress, uyeradio and uyecast yet."""
+    for name in ("uyepress", "uyeradio", "uyecast"):
         client = config("GET", f"uye/clients?clientId={name}")[0]
         browser = site_login(name)
         expect(not client["enabled"] and browser.status == 400 and not browser.forms,
@@ -943,6 +944,44 @@ def uyeradio_client():
     for grant in ({"grant_type": "client_credentials"}, {"grant_type": "password", "username": first, "password": PASSWORD}):
         status, answer = token_request("uye", {**grant, "client_id": "uyeradio", "client_secret": os.environ["UYERADIO_CLIENT_SECRET"]})
         expect(status in (400, 401) and "access_token" not in answer, f"uyeradio: no token for {grant['grant_type']}")
+
+
+def uyecast_client():
+    """What uye-gate and the backend of uyecast rely on."""
+    name = "cast-editor@example.com"
+    user, factors = user_with(name, "passkey")
+    login = lambda: redeem(factors["passkey"].authenticate(site_login("uyecast")), "uyecast")
+    answer = login()
+    access, identity = claims(answer["access_token"]), claims(answer["id_token"])
+    expect((access["iss"], access["aud"], access["azp"], access["acr"], access["preferred_username"])
+           == (f"{PUBLIC}/realms/uye", "uyecast-api", "uyecast", "2", name),
+           "uyecast: issuer, audience, client, level and username in the access token")
+    expect(identity["aud"] == "uyecast" and identity["sid"] == access["sid"] and identity["nonce"] == "n",
+           "uyecast: the ID token has the client, the nonce and the session ID")
+    assign_client_role("uye", name, "uyepress", "admin")
+    expect("roles" not in claims(login()["access_token"]), "uyecast: without its role there is no claim roles")
+    assign_client_role("uye", name, "uyecast", "editor")
+    answer = login()
+    expect(claims(answer["access_token"])["roles"] == ["editor"], "uyecast: the granted role arrives as roles=['editor']")
+    client = config.client_uuid("uye", "uyecast")
+    config("DELETE", f"uye/users/{user}/role-mappings/clients/{client}", [config("GET", f"uye/clients/{client}/roles/editor")])
+    status, answer = refresh("uyecast", answer)
+    expect(status == 200 and "roles" not in claims(answer["access_token"]), "uyecast: a revoked role is gone after the next refresh")
+
+    weak = "cast-password@example.com"
+    create_user("uye", weak)
+    expect(refused(site_login("uyecast").password(weak, PASSWORD)), "uyecast: a password alone is refused")
+    attributes = config("GET", "uye/clients?clientId=uyecast")[0]["attributes"]
+    expect((attributes["post.logout.redirect.uris"], attributes["backchannel.logout.url"])
+           == ("https://cast.uye.rocks/", "http://uye-gate:8000/internal/backchannel-logout"), "uyecast: logout addresses")
+    browser = site_login("uyecast", code_challenge=None, code_challenge_method=None)
+    expect("kc-form-login" not in browser.forms and "error=invalid_request" in browser.url, "uyecast: login without PKCE is refused")
+    for redirect in ("https://cast.uye.rocks/", SITES["uyecast"] + "/x", SITES["uyecast"].replace("https", "http"), LEXIKON_REDIRECT):
+        browser = Browser().authorize("uye", "uyecast", redirect)
+        expect(browser.status == 400 and not browser.forms, f"uyecast: redirect to {redirect} is refused")
+    for grant in ({"grant_type": "client_credentials"}, {"grant_type": "password", "username": name, "password": PASSWORD}):
+        status, answer = token_request("uye", {**grant, "client_id": "uyecast", "client_secret": os.environ["UYECAST_CLIENT_SECRET"]})
+        expect(status in (400, 401) and "access_token" not in answer, f"uyecast: no token for {grant['grant_type']}")
 
 
 def levels():

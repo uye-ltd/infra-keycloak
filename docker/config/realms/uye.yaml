@@ -131,7 +131,7 @@ registrationFlow: registration-turnstile
 
 authenticationFlows:
   # Level 1 is what the built-in browser flow does. Level 2 runs only when the client wants it, as
-  # uyepress does, also in a session that another site opened at level 1. Whoever has no second factor
+  # uyepress and uyecast do, also in a session that another site opened at level 1. Whoever has no second factor
   # is refused: a setup here would give the site to whoever has the password.
   # Level 2 stays last. Keycloak takes the level of a credential from its last place in this flow, and
   # the account pages ask for that level before they add or remove one.
@@ -498,7 +498,7 @@ authenticatorConfig:
     config:
       credentials: webauthn-passwordless
       included: "false"
-  # Only for the login that asks: the next login of uyepress asks for the second factor again.
+  # Only for the login that asks: the next login of uyepress or uyecast asks for the second factor again.
   - alias: level-2
     config: &level_2
       loa-condition-level: "2"
@@ -763,6 +763,68 @@ clients:
           id.token.claim: "false"
           access.token.claim: "true"
           introspection.token.claim: "true"
+  # The programme scheduler of the radio, also behind uye-gate, for its editors alone. Disabled until
+  # the job has its secret.
+  - clientId: uyecast
+    name: uyecast
+    enabled: $(env:UYECAST_ENABLED:-false)
+    protocol: openid-connect
+    publicClient: false
+    clientAuthenticatorType: client-secret
+    secret: $(env:UYECAST_CLIENT_SECRET:-unset)
+    standardFlowEnabled: true
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    fullScopeAllowed: false
+    rootUrl: https://cast.uye.rocks
+    baseUrl: /
+    redirectUris: [https://cast.uye.rocks/auth/callback]
+    webOrigins: []
+    frontchannelLogout: false
+    attributes:
+      # Level 2, as uyepress.
+      minimum.acr.value: "2"
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: https://cast.uye.rocks/
+      backchannel.logout.url: http://uye-gate:8000/internal/backchannel-logout
+      backchannel.logout.session.required: "true"
+    defaultClientScopes: [basic, acr, email]
+    optionalClientScopes: []
+    protocolMappers:
+      - name: uyecast-api-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        config:
+          included.custom.audience: uyecast-api
+          id.token.claim: "false"
+          access.token.claim: "true"
+          introspection.token.claim: "true"
+      # The claim "roles" is ["editor"], or absent.
+      - name: uyecast-roles
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-client-role-mapper
+        config:
+          usermodel.clientRoleMapping.clientId: uyecast
+          claim.name: roles
+          jsonType.label: String
+          multivalued: "true"
+          id.token.claim: "false"
+          access.token.claim: "true"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
+      # The backend shows who changed what. The scope `profile` would add more than the username.
+      - name: uyecast-username
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-attribute-mapper
+        config:
+          user.attribute: username
+          claim.name: preferred_username
+          jsonType.label: String
+          id.token.claim: "false"
+          access.token.claim: "true"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
   - clientId: admin-cli
     directAccessGrantsEnabled: false
 
@@ -774,3 +836,6 @@ roles:
     uyepress:
       - name: admin
         description: May use the admin area; granted by hand, only to an account with a second factor
+    uyecast:
+      - name: editor
+        description: May edit the programme; granted by hand, only to an account with a second factor

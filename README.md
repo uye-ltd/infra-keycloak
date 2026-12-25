@@ -11,7 +11,7 @@ Single sign-on for UYE at `https://auth.uye.rocks`, on Keycloak 26.8. This repos
 |---|---|---|
 | `master` | Keycloak administrators | MFA required, Keycloak's short default sessions |
 | `uye-internal` | Internal tools (Grafana) | MFA required, 30 day sessions |
-| `uye` | Applications | Email and password or passkey, TOTP optional except for uyepress, 30 day sessions, registration off, Turnstile and Google off until their keys exist |
+| `uye` | Applications | Email and password or passkey, TOTP optional except for uyepress and uyecast, 30 day sessions, registration off, Turnstile and Google off until their keys exist |
 
 "MFA required" means a user-verified passkey, or a password with TOTP, a recovery code or a passkey. An account with no second factor must set up TOTP and recovery codes before its first login completes. The password grant is refused.
 
@@ -108,6 +108,7 @@ A one-shot container without ports, for example `docker run --rm --network auth-
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | both or none | the second |
 | `UYEPRESS_CLIENT_SECRET` | same value as `APP_SITES__UYEPRESS__CLIENT_SECRET` of uye-gate; without it the client exists but is disabled | yes |
 | `UYERADIO_CLIENT_SECRET` | same value as `APP_SITES__UYERADIO__CLIENT_SECRET` of uye-gate; without it the client exists but is disabled | yes |
+| `UYECAST_CLIENT_SECRET` | same value as `APP_SITES__UYECAST__CLIENT_SECRET` of uye-gate; without it the client exists but is disabled | yes |
 
 The values of Cloudflare and Google may have letters, digits, `.`, `-` and `_`. Every other value marked secret, except the database and temporary passwords, must be 64 lowercase hex characters (`openssl rand -hex 32`); the job refuses others. The job ignores variables it does not know, such as the names that older callers of `invite` pass. `docker run --env-file` does not strip quotes, so write bare `KEY=value` lines. Leave `WEBAUTHN_RP_ID` unset in production: the default is `uye.rocks`, and changing it later invalidates every passkey. Leave `LOGIN_THEME` unset too; only tests use it.
 
@@ -189,6 +190,20 @@ The username is the user attribute `uyeradio_username`:
 
 `uye-unique-name` in `providers/turnstile` checks that the name is free and permanent; the other rules are in `uye.yaml`.
 
+### uyecast
+
+The programme scheduler of the radio, behind uye-gate.
+
+| Setting | Value |
+|---|---|
+| Client ID | `uyecast`, disabled until the job has `UYECAST_CLIENT_SECRET` |
+| Redirect URI | `https://cast.uye.rocks/auth/callback`; after logout `https://cast.uye.rocks/` |
+| Backchannel logout | `http://uye-gate:8000/internal/backchannel-logout` |
+| Access token | `aud` is `uyecast-api`, `azp` is `uyecast`, `preferred_username` is the username, `acr` is `"2"` |
+| Role | client role `editor` in the claim `roles` of the access token; granted by hand, only to an account with a second factor |
+
+The second factor and the refusal of an account without one are those of uyepress; see "Levels".
+
 ### Levels
 
 The claim `acr` in the access token and the ID token says how strong the login was. It is a string.
@@ -199,7 +214,7 @@ The claim `acr` in the access token and the ID token says how strong the login w
 | `"1"` | A password or Google alone, a registration, and every login of a client that asks for nothing, whatever the user had |
 | `"0"` | Only for a client that asks for nothing: a session without a level, for example from before the levels |
 
-- Only uyepress asks for level 2. For the others nothing changes: TOTP is asked only where the user set it up.
+- Only uyepress and uyecast ask for level 2; what follows about uyepress holds for uyecast. For the others nothing changes: TOTP is asked only where the user set it up.
 - **uyepress asks for a second factor at every login**, also in a session that used one a minute ago for something else. Within one login one code is enough.
 - A session that another site opened is raised: the user enters only the second factor, and nobody is logged out anywhere. A session from before the levels needs the password too.
 - **The level belongs to the login.** Renewed tokens keep `"2"` until the session of uyepress ends, at most 30 days after the login that opened the Keycloak session. No timer lowers it.
@@ -223,7 +238,7 @@ A refusal counts as a failed login. Ten of them, or two within a second, lock th
 
 | | Login pages | Account pages | Mail |
 |---|---|---|---|
-| `uye` | `uye`; the clients `lexikon`, `uyepress` and `uyeradio` have their own | `uye` | `uye`; `lexikon` for a login to Lexikon and for its invitations |
+| `uye` | `uye`; the clients `lexikon`, `uyepress` and `uyeradio` have their own, `uyecast` has none | `uye` | `uye`; `lexikon` for a login to Lexikon and for its invitations |
 | `uye-internal` | `uye` | `uye` | `uye` |
 | `master` | Keycloak's own | Keycloak's own | none |
 
@@ -392,7 +407,7 @@ If `uye-config` stops working, or its secret has to be rotated, stop Keycloak an
 kc.sh bootstrap-admin service --optimized --client-id:env=KC_BOOTSTRAP_ADMIN_CLIENT_ID --client-secret:env=KC_BOOTSTRAP_ADMIN_CLIENT_SECRET
 ```
 
-Start Keycloak and run `bootstrap` with the new `UYE_CONFIG_CLIENT_SECRET`. The Grafana, Lexikon, uyepress and uyeradio secrets need no such step: change one in both places and run `bootstrap`.
+Start Keycloak and run `bootstrap` with the new `UYE_CONFIG_CLIENT_SECRET`. The Grafana, Lexikon, uyepress, uyeradio and uyecast secrets need no such step: change one in both places and run `bootstrap`.
 
 An administrator who lost every second factor needs another administrator to delete their OTP credential, or the same temporary account.
 
