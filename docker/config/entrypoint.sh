@@ -76,6 +76,7 @@ optional_features() {
   optional_client uyepress
   optional_client uyeradio
   optional_client uyecast
+  optional_client uyecat
 }
 
 # optional_client <client-id>: a client that stays disabled until its secret exists.

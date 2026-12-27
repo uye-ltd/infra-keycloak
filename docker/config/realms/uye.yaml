@@ -825,6 +825,66 @@ clients:
           access.token.claim: "true"
           userinfo.token.claim: "false"
           introspection.token.claim: "true"
+  # The music catalog, also behind uye-gate. No second factor is asked. Disabled until the job has its
+  # secret.
+  - clientId: uyecat
+    name: uyecat
+    enabled: $(env:UYECAT_ENABLED:-false)
+    protocol: openid-connect
+    publicClient: false
+    clientAuthenticatorType: client-secret
+    secret: $(env:UYECAT_CLIENT_SECRET:-unset)
+    standardFlowEnabled: true
+    implicitFlowEnabled: false
+    directAccessGrantsEnabled: false
+    serviceAccountsEnabled: false
+    fullScopeAllowed: false
+    rootUrl: https://cat.uye.rocks
+    baseUrl: /
+    redirectUris: [https://cat.uye.rocks/auth/callback]
+    webOrigins: []
+    frontchannelLogout: false
+    attributes:
+      pkce.code.challenge.method: S256
+      post.logout.redirect.uris: https://cat.uye.rocks/
+      backchannel.logout.url: http://uye-gate:8000/internal/backchannel-logout
+      backchannel.logout.session.required: "true"
+    defaultClientScopes: [basic, acr, email]
+    optionalClientScopes: []
+    protocolMappers:
+      - name: uyecat-api-audience
+        protocol: openid-connect
+        protocolMapper: oidc-audience-mapper
+        config:
+          included.custom.audience: uyecat-api
+          id.token.claim: "false"
+          access.token.claim: "true"
+          introspection.token.claim: "true"
+      # The claim "roles" is ["editor"], or absent.
+      - name: uyecat-roles
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-client-role-mapper
+        config:
+          usermodel.clientRoleMapping.clientId: uyecat
+          claim.name: roles
+          jsonType.label: String
+          multivalued: "true"
+          id.token.claim: "false"
+          access.token.claim: "true"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
+      # The backend shows who is logged in. The scope `profile` would add more than the username.
+      - name: uyecat-username
+        protocol: openid-connect
+        protocolMapper: oidc-usermodel-attribute-mapper
+        config:
+          user.attribute: username
+          claim.name: preferred_username
+          jsonType.label: String
+          id.token.claim: "false"
+          access.token.claim: "true"
+          userinfo.token.claim: "false"
+          introspection.token.claim: "true"
   - clientId: admin-cli
     directAccessGrantsEnabled: false
 
@@ -839,3 +899,6 @@ roles:
     uyecast:
       - name: editor
         description: May edit the programme; granted by hand, only to an account with a second factor
+    uyecat:
+      - name: editor
+        description: May use the music catalog; without it every request is refused; granted by hand
