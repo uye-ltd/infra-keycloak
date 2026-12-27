@@ -109,6 +109,7 @@ A one-shot container without ports, for example `docker run --rm --network auth-
 | `UYEPRESS_CLIENT_SECRET` | same value as `APP_SITES__UYEPRESS__CLIENT_SECRET` of uye-gate; without it the client exists but is disabled | yes |
 | `UYERADIO_CLIENT_SECRET` | same value as `APP_SITES__UYERADIO__CLIENT_SECRET` of uye-gate; without it the client exists but is disabled | yes |
 | `UYECAST_CLIENT_SECRET` | same value as `APP_SITES__UYECAST__CLIENT_SECRET` of uye-gate; without it the client exists but is disabled | yes |
+| `UYECAT_CLIENT_SECRET` | same value as `APP_SITES__UYECAT__CLIENT_SECRET` of uye-gate; without it the client exists but is disabled. Not Spotify's secret of the same name in the containers of uyecat | yes |
 
 The values of Cloudflare and Google may have letters, digits, `.`, `-` and `_`. Every other value marked secret, except the database and temporary passwords, must be 64 lowercase hex characters (`openssl rand -hex 32`); the job refuses others. The job ignores variables it does not know, such as the names that older callers of `invite` pass. `docker run --env-file` does not strip quotes, so write bare `KEY=value` lines. Leave `WEBAUTHN_RP_ID` unset in production: the default is `uye.rocks`, and changing it later invalidates every passkey. Leave `LOGIN_THEME` unset too; only tests use it.
 
@@ -204,6 +205,20 @@ The programme scheduler of the radio, behind uye-gate.
 
 The second factor and the refusal of an account without one are those of uyepress; see "Levels".
 
+### uyecat
+
+The music catalog, behind uye-gate.
+
+| Setting | Value |
+|---|---|
+| Client ID | `uyecat`, disabled until the job has `UYECAT_CLIENT_SECRET` |
+| Redirect URI | `https://cat.uye.rocks/auth/callback`; after logout `https://cat.uye.rocks/` |
+| Backchannel logout | `http://uye-gate:8000/internal/backchannel-logout` |
+| Access token | `aud` is `uyecat-api`, `azp` is `uyecat`, `preferred_username` is the username |
+| Role | client role `editor` in the claim `roles` of the access token; without it the backend refuses every request; granted by hand |
+
+No second factor is asked, unlike uyecast.
+
 ### Levels
 
 The claim `acr` in the access token and the ID token says how strong the login was. It is a string.
@@ -238,7 +253,7 @@ A refusal counts as a failed login. Ten of them, or two within a second, lock th
 
 | | Login pages | Account pages | Mail |
 |---|---|---|---|
-| `uye` | `uye`; the clients `lexikon`, `uyepress` and `uyeradio` have their own, `uyecast` has none | `uye` | `uye`; `lexikon` for a login to Lexikon and for its invitations |
+| `uye` | `uye`; the clients `lexikon`, `uyepress` and `uyeradio` have their own, `uyecast` and `uyecat` have none | `uye` | `uye`; `lexikon` for a login to Lexikon and for its invitations |
 | `uye-internal` | `uye` | `uye` | `uye` |
 | `master` | Keycloak's own | Keycloak's own | none |
 
@@ -407,7 +422,7 @@ If `uye-config` stops working, or its secret has to be rotated, stop Keycloak an
 kc.sh bootstrap-admin service --optimized --client-id:env=KC_BOOTSTRAP_ADMIN_CLIENT_ID --client-secret:env=KC_BOOTSTRAP_ADMIN_CLIENT_SECRET
 ```
 
-Start Keycloak and run `bootstrap` with the new `UYE_CONFIG_CLIENT_SECRET`. The Grafana, Lexikon, uyepress, uyeradio and uyecast secrets need no such step: change one in both places and run `bootstrap`.
+Start Keycloak and run `bootstrap` with the new `UYE_CONFIG_CLIENT_SECRET`. The Grafana, Lexikon, uyepress, uyeradio, uyecast and uyecat secrets need no such step: change one in both places and run `bootstrap`.
 
 An administrator who lost every second factor needs another administrator to delete their OTP credential, or the same temporary account.
 

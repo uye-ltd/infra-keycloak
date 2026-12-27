@@ -33,9 +33,9 @@ code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$KEYCLOAK_PORT/
 if compose logs keycloak | grep -q 'JGroups'; then fail 'clustering is on'; fi
 echo '  ok: read-only root, one loopback port, health and metrics on 9000 only, no cluster'
 
-# As on a server that has no secret for uyepress, uyeradio and uyecast yet.
-uyepress_secret="$UYEPRESS_CLIENT_SECRET" uyeradio_secret="$UYERADIO_CLIENT_SECRET" uyecast_secret="$UYECAST_CLIENT_SECRET"
-UYEPRESS_CLIENT_SECRET='' UYERADIO_CLIENT_SECRET='' UYECAST_CLIENT_SECRET=''
+# As on a server that has no secret for uyepress, uyeradio, uyecast and uyecat yet.
+uyepress_secret="$UYEPRESS_CLIENT_SECRET" uyeradio_secret="$UYERADIO_CLIENT_SECRET" uyecast_secret="$UYECAST_CLIENT_SECRET" uyecat_secret="$UYECAT_CLIENT_SECRET"
+UYEPRESS_CLIENT_SECRET='' UYERADIO_CLIENT_SECRET='' UYECAST_CLIENT_SECRET='' UYECAT_CLIENT_SECRET=''
 
 step 'refusals before the first run'
 refused apply
@@ -51,6 +51,8 @@ UYERADIO_CLIENT_SECRET=short refused bootstrap
 grep -q 'UYERADIO_CLIENT_SECRET must be 64' "$tmp/job.log" || fail 'malformed uyeradio secret not reported'
 UYECAST_CLIENT_SECRET=short refused bootstrap
 grep -q 'UYECAST_CLIENT_SECRET must be 64' "$tmp/job.log" || fail 'malformed uyecast secret not reported'
+UYECAT_CLIENT_SECRET=short refused bootstrap
+grep -q 'UYECAT_CLIENT_SECRET must be 64' "$tmp/job.log" || fail 'malformed uyecat secret not reported'
 echo '  ok: apply before bootstrap, a missing secret and a malformed secret are refused'
 
 step 'interrupted bootstrap resumes'
@@ -74,6 +76,9 @@ UYERADIO_CLIENT_SECRET="$uyeradio_secret"
 quiet_job apply
 grep -q 'uyecast: off, no secret' "$tmp/job.log" || fail 'uyecast is on without its secret'
 UYECAST_CLIENT_SECRET="$uyecast_secret"
+quiet_job apply
+grep -q 'uyecat: off, no secret' "$tmp/job.log" || fail 'uyecat is on without its secret'
+UYECAT_CLIENT_SECRET="$uyecat_secret"
 quiet_job apply
 
 step 'human admin is created once'
@@ -117,6 +122,7 @@ check lexikon-client
 check uyepress-client
 check uyeradio-client
 check uyecast-client
+check uyecat-client
 check levels
 check second-factor
 check verify-email
@@ -205,7 +211,7 @@ check rotated-keys
 compose stop outside >/dev/null 2>&1
 quiet_job apply
 check turnstile-down
-TURNSTILE_SITE_KEY='' TURNSTILE_SECRET_KEY='' GOOGLE_CLIENT_ID='' GOOGLE_CLIENT_SECRET='' UYEPRESS_CLIENT_SECRET='' UYERADIO_CLIENT_SECRET='' UYECAST_CLIENT_SECRET='' \
+TURNSTILE_SITE_KEY='' TURNSTILE_SECRET_KEY='' GOOGLE_CLIENT_ID='' GOOGLE_CLIENT_SECRET='' UYEPRESS_CLIENT_SECRET='' UYERADIO_CLIENT_SECRET='' UYECAST_CLIENT_SECRET='' UYECAT_CLIENT_SECRET='' \
   quiet_job apply
 check without-keys
 check optional-clients-off
@@ -220,7 +226,7 @@ grep -q 'type="LOGIN"' "$tmp/keycloak.log" || fail 'successful logins are not lo
 grep -q 'operationType="CREATE"' "$tmp/keycloak.log" || fail 'admin events are not logged'
 job apply > "$tmp/job.log" 2>&1
 for name in KC_DB_PASSWORD KC_BOOTSTRAP_ADMIN_CLIENT_SECRET UYE_CONFIG_CLIENT_SECRET GRAFANA_CLIENT_SECRET \
-  LEXIKON_CLIENT_SECRET UYEPRESS_CLIENT_SECRET UYERADIO_CLIENT_SECRET UYECAST_CLIENT_SECRET TURNSTILE_SECRET_KEY GOOGLE_CLIENT_SECRET; do
+  LEXIKON_CLIENT_SECRET UYEPRESS_CLIENT_SECRET UYERADIO_CLIENT_SECRET UYECAST_CLIENT_SECRET UYECAT_CLIENT_SECRET TURNSTILE_SECRET_KEY GOOGLE_CLIENT_SECRET; do
   if grep -qF "${!name}" "$tmp/keycloak.log" "$tmp/job.log"; then fail "$name is in a log"; fi
 done
 echo '  ok: login and admin events are logged, secrets are not'

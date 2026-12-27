@@ -554,3 +554,13 @@ Status: not merged. The contract is in the README: "uyecast".
 3. Grant each editor, who needs a passkey or an authenticator app first, the role `editor` of the client `uyecast`.
 
 Way back: take the variables of the site from uye-gate, then the secret from the job, which disables the client.
+
+## uyecat: the client
+
+Status: not merged. The contract is in the README: "uyecat".
+
+1. Merge this pull request. Keycloak restarts, logins pause for about a minute. Check: the log of the job says `uyecat: off, no secret`.
+2. infra-ansible: `uyecat.yml` adds `UYECAT_CLIENT_SECRET` to the job (the hook must know the key first, it refuses unknown ones) and the site to uye-gate. Check: `uyecat: on`.
+3. Grant yourself the role `editor` of the client `uyecat`.
+
+Way back: take the variables of the site from uye-gate, then the secret from the job, which disables the client.
